@@ -162,6 +162,34 @@ privileged host can change the read-only property, so signatures remain
 the authenticity check. Do not substitute the earlier failed large-file
 fs-verity experiment for this verified read-only Btrfs path.
 
+## Copy the keyed generation to another disk
+
+For the current separate-key root and home generation, use
+[`copy-recovery-bundle-crossfs.sh`](../scripts/copy-recovery-bundle-crossfs.sh)
+to copy each sealed `root`, `home` and `verity` bundle to an encrypted Btrfs
+filesystem on a different physical disk. The helper requires different Btrfs
+filesystem UUIDs, forces `cp --reflink=never`, authenticates the source and
+destination, and seals each destination subvolume read-only. Check the backing
+devices with `lsblk` as well: different filesystem UUIDs alone do not prove
+different hardware. A Btrfs reflink cannot cross this filesystem boundary.
+
+The [`offdevice-keyed-20261027.files`](../config/backup/offdevice-keyed-20261027.files)
+profile closes a fourth signed `catalog` subvolume over the copied manifests,
+rescue UKI, db certificate, public recovery key, restore guide and verifier
+source archive. From a trusted checkout, run
+[`verify-offdevice-keyed-set.py`](../scripts/verify-offdevice-keyed-set.py)
+against the parent of those four subvolumes. It requires the independently
+pinned catalog manifest digest, checks all four exact signed directories and
+read-only flags, verifies the UKI against the pinned db certificate, and
+checks both full dm-verity trees. The exact trial device map, hashes and
+failure probes are in the
+[cross-device keyed recovery trial](../artifacts/keyed-verity-offdevice-20261027.md).
+
+The attached external disk is still writable by the active host after
+deliberately clearing a read-only flag. Keep a separate offline copy and
+separately held unlock and signing secrets for recovery from host compromise
+or loss of both attached devices.
+
 ## Authenticate the recovery bundle
 
 The October 2026 trial bundle also has `SHA256SUMS.ed25519`, a detached
@@ -284,10 +312,13 @@ tree changes made only to disposable reflinks. A
 received both streams from those mappings into a fresh LUKS2/Btrfs scratch
 target and verified both snapshots after a separate signed rescue VM boot.
 Physical-host recovery remains untested. The sidecar remains a reflinked
-copy on the same backup filesystem, so replicate the
-complete signed bundles and sidecar to separately held encrypted media before
-treating them as a device-loss recovery set. Keep the private signer and
-independent public-key pin separate from that media.
+copy on the source backup filesystem. The later
+[cross-device keyed recovery trial](../artifacts/keyed-verity-offdevice-20261027.md)
+copied the complete signed bundles and sidecar to a separate encrypted
+physical disk, then signed a closed catalog for that set. This gives a tested
+copy against loss of the source NVMe; retain an offline copy for host-loss
+recovery. Keep the private signer and independent public-key pin separate
+from either backup disk.
 
 ## Restore verification
 

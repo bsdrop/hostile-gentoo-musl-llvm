@@ -1,0 +1,12 @@
+{
+  "db_cert_sha256": "41ebc2a6b853f447ed53db2e8e47187ba6d013524443a92ca0812f306fe1b24e",
+  "generation": "keyed-verity-20261027",
+  "home_manifest_sha256": "37741d76d55b3cc0efe8e99333e01c313bbd6014bae37cc1c0040f0435610eb6",
+  "home_root_hash": "f7431cc542aafb68d9285fa4e5393ceab2909a8dfcd7c965f42b709beddd9575",
+  "recovery_key_sha256": "4ebb3e37dc5ec1a0e506116825faf1cd0e938532cde940df21b528227c3d876c",
+  "root_manifest_sha256": "7db87f6d747e95012753fdfd3387abfb48f04306c31482b77ff2882b39e43f59",
+  "root_root_hash": "6f9829c4f16d749780f86325762dbc50aaba934ba7ab963f54693de9cae52294",
+  "uki_sha256": "9ce99ebcfb680d72f55ce70af372cc2cbb76a3440ad2f658b68bc7ea3aea88e4",
+  "verity_manifest_sha256": "231a4e728a1d8b1888ab3976cd3dec492574a49ad3abf39a6eba735cad241eef",
+  "version": 1
+}

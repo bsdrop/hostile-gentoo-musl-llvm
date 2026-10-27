@@ -1,0 +1,16 @@
+config/backup/keyed-home-20261027.files
+config/backup/keyed-root-20261027.files
+config/backup/keyed-verity-20261027.files
+config/backup/keyed-verity-20261027.meta.json
+config/backup/offdevice-keyed-20261027.RECOVERY.md
+config/backup/offdevice-keyed-20261027.catalog.json
+config/backup/offdevice-keyed-20261027.files
+config/backup/offdevice-keyed-20261027.sources
+config/backup/recovery-ed25519.pub.pem
+scripts/copy-recovery-bundle-crossfs.sh
+scripts/open-keyed-recovery-verity.sh
+scripts/publish-recovery-bundle.py
+scripts/verify-offdevice-keyed-set.py
+scripts/verify-recovery-bundle.py
+scripts/verify-recovery-pair.py
+scripts/verify-recovery-verity.py

@@ -38,6 +38,7 @@ SHELL_FILES = [
     "scripts/close-keyed-home-migration.sh",
     "scripts/restore-keyed-system-vm.sh",
     "scripts/seal-recovery-bundle-btrfs.sh",
+    "scripts/copy-recovery-bundle-crossfs.sh",
     "scripts/open-keyed-recovery-verity.sh",
     "scripts/finalize-keyed-home-migration.sh",
     "scripts/keyed-homectl.sh",
@@ -75,6 +76,7 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/verify-firmware-set.py", "scripts/verify-firmware-license.py",
                 "scripts/verify-recovery-bundle.py", "scripts/verify-recovery-pair.py",
                 "scripts/verify-recovery-verity.py",
+                "scripts/verify-offdevice-keyed-set.py",
                 "scripts/publish-recovery-bundle.py")
 
 
@@ -118,6 +120,9 @@ def main() -> int:
     verity_meta = ROOT / "config/backup/recovery-stream-verity-20261026.meta"
     verity_sig = ROOT / "config/backup/recovery-stream-verity-20261026.meta.ed25519"
     verity_key = ROOT / "config/backup/recovery-ed25519.pub.pem"
+    if hashlib.sha256(verity_key.read_bytes()).hexdigest() != \
+            "4ebb3e37dc5ec1a0e506116825faf1cd0e938532cde940df21b528227c3d876c":
+        problems.append("recovery-ed25519.pub.pem: pinned bytes changed")
     expected_meta = "5b9187e17c205fee06b6e249a6400d9f4ac08bb24f98a142e89b641b0b953816"
     if hashlib.sha256(verity_meta.read_bytes()).hexdigest() != expected_meta:
         problems.append("recovery-stream-verity-20261026.meta: pinned bytes changed")
@@ -143,6 +148,32 @@ def main() -> int:
              "-inkey", str(verity_key), "-in", str(keyed_manifest),
              "-sigfile", str(keyed_sig)], capture_output=True).returncode:
         problems.append("keyed-verity-20261027.SHA256SUMS: Ed25519 signature invalid")
+    catalog_manifest = ROOT / "config/backup/offdevice-keyed-20261027.SHA256SUMS"
+    catalog_sig = ROOT / "config/backup/offdevice-keyed-20261027.SHA256SUMS.ed25519"
+    catalog_pin = ROOT / "config/backup/offdevice-keyed-20261027.catalog.pin"
+    expected_catalog = "4d04074a73ba8f379deed46b50b2a84f0456d2a13a394d48bf7dde7649a1aacc"
+    if catalog_pin.read_text() != expected_catalog + "\n" or \
+            hashlib.sha256(catalog_manifest.read_bytes()).hexdigest() != expected_catalog:
+        problems.append("offdevice-keyed-20261027: independent catalog pin changed")
+    if len(catalog_sig.read_bytes()) != 64 or subprocess.run(
+            ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
+             "-inkey", str(verity_key), "-in", str(catalog_manifest),
+             "-sigfile", str(catalog_sig)], capture_output=True).returncode:
+        problems.append("offdevice-keyed-20261027: catalog Ed25519 signature invalid")
+    for source, catalog_name in (
+            ("catalog.json", "CATALOG.json"),
+            ("RECOVERY.md", "RECOVERY.md")):
+        local = ROOT / f"config/backup/offdevice-keyed-20261027.{source}"
+        entry = hashlib.sha256(local.read_bytes()).hexdigest().encode() + \
+            b"  " + catalog_name.encode()
+        if entry not in catalog_manifest.read_bytes().splitlines():
+            problems.append(f"offdevice-keyed-20261027.{source}: signed catalog digest differs")
+    for source, expected in (
+            ("files", "0dfffeaf81babe20981451eb290ea074e34225ff73ca39dcfedf06f91a166555"),
+            ("sources", "5fcd951c9972f5c818650626b314bd4a4603f4621e1367d470eadd1c57918058")):
+        local = ROOT / f"config/backup/offdevice-keyed-20261027.{source}"
+        if hashlib.sha256(local.read_bytes()).hexdigest() != expected:
+            problems.append(f"offdevice-keyed-20261027.{source}: pinned bytes changed")
     for page in pages:
         for target in re.findall(r"(?<!!)\[[^]]+\]\(([^)]+)\)", page.read_text()):
             if target.startswith(("https:", "http:", "mailto:", "#")):
