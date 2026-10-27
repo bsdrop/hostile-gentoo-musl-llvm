@@ -77,6 +77,21 @@ class InstalledModuleInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compressed or unexpected"):
             MODULE.installed_modules(self.root, RELEASE)
 
+    def test_depmod_text_index_must_match_exact_installed_set(self):
+        paths = {"kernel/drivers/known.ko", "updates/external.ko"}
+        records = MODULE.parse_dep_index(
+            b"kernel/drivers/known.ko:\n"
+            b"updates/external.ko: kernel/drivers/known.ko\n", paths)
+        self.assertEqual(MODULE.dependency_closure(records, "updates/external.ko"), paths)
+        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+            MODULE.parse_dep_index(b"kernel/drivers/known.ko:\n", paths)
+        with self.assertRaisesRegex(ValueError, "absent dependency"):
+            MODULE.parse_dep_index(
+                b"kernel/drivers/known.ko:\n"
+                b"updates/external.ko: updates/missing.ko\n", paths)
+        with self.assertRaisesRegex(ValueError, "dependency cycle"):
+            MODULE.dependency_closure({"a.ko": ["b.ko"], "b.ko": ["a.ko"]}, "a.ko")
+
 
 if __name__ == "__main__":
     unittest.main()

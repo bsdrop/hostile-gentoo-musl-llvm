@@ -366,9 +366,14 @@ python3 scripts/verify-module-signatures.py RELEASE BUILD_CERT.x509 \
 
 The verifier now inventories the entire `lib/modules/RELEASE/` tree. A `.ko`
 under `extra/`, `updates/`, or another directory outside `kernel/` fails if
-it is not explicitly approved. For a separately signed external driver,
-record every external `.ko` path relative to the release directory in a
-private `EXTERNAL_PATHS` file and supply both independently retained
+it is not explicitly approved. Run `depmod` before verifying this tree: the
+gate requires an exact `modules.dep` inventory, a binary loader index, and
+read-only `modprobe --show-depends` resolution of each module to reviewed
+files. It refuses stale text or binary indexes without loading a module.
+The [loader-index trial](../artifacts/module-loader-index-20261027.md)
+exercised stale text and binary indexes, then the regenerated state. For a
+separately signed external driver, record every external `.ko` path relative
+to the release directory in a private `EXTERNAL_PATHS` file and supply both independently retained
 certificate hashes:
 
 ```sh
@@ -383,8 +388,8 @@ python3 scripts/verify-module-signatures.py RELEASE BUILD_CERT.x509 \
 Each module is snapshotted before `modinfo` and PKCS#7 verification. The
 external signer must differ from the in-tree build signer, and the full
 vermagic must agree across the installed set. Re-run `depmod`
-after installation and check actual module loading in a disposable boot;
-this signature and inventory gate does not test runtime device probing.
+after installation, then run this gate and check actual module loading in a
+disposable boot. Its dry run does not test runtime device probing.
 The [mixed-signer trial](../artifacts/whole-module-tree-signatures-20261027.md)
 exercised the failure and success paths with preserved signed Gentoo modules.
 

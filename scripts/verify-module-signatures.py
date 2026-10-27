@@ -21,6 +21,7 @@ MODULE_PATH = re.compile(r"(?:[A-Za-z0-9_+-]+/)*[A-Za-z0-9_+-]+\.ko")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 MAX_MODULE = 128 * 1024 * 1024
 MAX_CERT = 16 * 1024
+MAX_INDEX = 32 * 1024 * 1024
 
 
 def read_allowlist(path: Path, *, external: bool = False) -> set[str]:
@@ -89,6 +90,86 @@ def verify_pin(data: bytes, expected: str, description: str) -> None:
     digest = hashlib.sha256(data).hexdigest()
     if digest != expected:
         raise ValueError(f"{description} differs from its independent SHA-256 pin")
+
+
+def parse_dep_index(data: bytes, actual: set[str]) -> dict[str, list[str]]:
+    try:
+        source = data.decode("ascii")
+    except UnicodeDecodeError as error:
+        raise ValueError("modules.dep contains non-ASCII paths") from error
+    if not source.endswith("\n") or "\r" in source:
+        raise ValueError("modules.dep must contain LF-terminated entries")
+    records: dict[str, list[str]] = {}
+    for number, line in enumerate(source.splitlines(), 1):
+        path, separator, dependencies = line.partition(":")
+        if (not separator or not MODULE_PATH.fullmatch(path) or path in records or
+                (dependencies and not dependencies.startswith(" "))):
+            raise ValueError(f"modules.dep:{number}: malformed or duplicate module path")
+        deps = dependencies.split()
+        if any(not MODULE_PATH.fullmatch(item) for item in deps) or len(deps) != len(set(deps)):
+            raise ValueError(f"modules.dep:{number}: unsafe or duplicate dependency")
+        records[path] = deps
+    if set(records) != actual:
+        raise ValueError(f"modules.dep inventory mismatch; missing={sorted(actual - records.keys())}, "
+                         f"unexpected={sorted(records.keys() - actual)}")
+    for path, deps in records.items():
+        if any(item not in actual for item in deps):
+            raise ValueError(f"modules.dep has an absent dependency for {path}")
+    return records
+
+
+def dependency_closure(records: dict[str, list[str]], path: str,
+                       visiting: set[str] | None = None) -> set[str]:
+    visiting = set() if visiting is None else visiting
+    if path in visiting:
+        raise ValueError(f"modules.dep has a dependency cycle at {path}")
+    result = {path}
+    for dependency in records[path]:
+        result.update(dependency_closure(records, dependency, visiting | {path}))
+    return result
+
+
+def verify_loader_index(root: Path, release: str, files: list[tuple[Path, str]]) -> None:
+    release_dir = root / "lib/modules" / release
+    actual = {path.relative_to(release_dir).as_posix() for path, _ in files}
+    if any(not MODULE_PATH.fullmatch(path) for path in actual):
+        raise ValueError("installed module path is not safe for depmod")
+    records = parse_dep_index(read_stable(release_dir / "modules.dep", MAX_INDEX,
+                                          "modules.dep"), actual)
+    read_stable(release_dir / "modules.dep.bin", MAX_INDEX, "modules.dep.bin")
+    canonical: dict[str, tuple[Path, str]] = {}
+    reviewed_paths: dict[str, Path] = {}
+    for path, _ in files:
+        relative = path.relative_to(release_dir).as_posix()
+        resolved_path = path.resolve(strict=True)
+        name = path.name.removesuffix(".ko").replace("-", "_")
+        if name in canonical:
+            raise ValueError(f"duplicate canonical module name: {name}")
+        canonical[name] = (resolved_path, relative)
+        reviewed_paths[relative] = resolved_path
+    reviewed = set(reviewed_paths.values())
+    for name, (target, relative) in canonical.items():
+        result = subprocess.run(
+            ["modprobe", "--show-depends", "--dirname", str(root.resolve()),
+             "--set-version", release, "--config", "/dev/null",
+             "--ignore-install", name],
+            capture_output=True, text=True, check=False,
+        )
+        if result.returncode:
+            raise ValueError(f"modprobe cannot resolve {name}: {result.stderr.strip()[-300:]}")
+        resolved: list[Path] = []
+        for line in result.stdout.splitlines():
+            if line.startswith("builtin "):
+                continue
+            parts = line.split()
+            if len(parts) < 2 or parts[0] != "insmod":
+                raise ValueError(f"unexpected modprobe dry-run action for {name}: {line}")
+            resolved.append(Path(parts[1]).resolve(strict=True))
+        if target not in resolved or any(path not in reviewed for path in resolved):
+            raise ValueError(f"modprobe index resolves {name} outside its reviewed module set")
+        expected_paths = {reviewed_paths[item] for item in dependency_closure(records, relative)}
+        if not expected_paths <= set(resolved):
+            raise ValueError(f"modprobe binary index omits dependencies listed for {name}")
 
 
 def main() -> int:
@@ -168,6 +249,8 @@ def main() -> int:
         raise ValueError("installed module tree contains a symlinked module")
     if any(path.suffix != ".ko" for path, _ in files):
         parser.error("compressed or unexpected module format needs a separate verifier")
+    if not args.file:
+        verify_loader_index(args.root, args.release, files)
 
     with tempfile.TemporaryDirectory(prefix="module-signatures-") as directory:
         work = Path(directory)
