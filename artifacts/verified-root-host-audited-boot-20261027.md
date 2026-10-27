@@ -104,12 +104,48 @@ After the A-only boot, the raw digest was
 `eff4cab11ea9413f7ce18b2b279686816be83b4282fc1dd65d6d70fabd102c50`.
 A read-only remount still found the same four EFI files and the exact A, B
 and fallback payload hashes; another `fsck.fat -n` on an extracted partition
-passed. The changed raw sectors were not captured, so their cause is not
-attributed here. The launcher deliberately refuses the earlier full-image
-pin until the changed ESP is inspected and its new digest explicitly supplied.
+passed. A later isolated replay identified the changed bytes; see below. The
+launcher deliberately refuses an earlier full-image pin until the changed
+ESP is inspected and its new digest explicitly supplied.
 After this second VM shutdown, the root clone had 17.18 MiB exclusive data
 and the ESP still had 23.77 MiB; most allocated extents remained shared with
 their stopped source images.
+
+## ESP mutation replay
+
+To resolve the full-image digest change without touching the stopped source,
+the postboot ESP was reflinked into three independent owner-only files on the
+encrypted host Btrfs filesystem. A read-only UDisks loop and FAT mount of one
+clone left its complete 256 MiB raw image byte-identical to the baseline:
+SHA-256 `eff4cab11ea9413f7ce18b2b279686816be83b4282fc1dd65d6d70fabd102c50`.
+The other clone was booted with a separate reflinked LUKS disk and own-key
+OVMF varstore, still limited to 1 guest vCPU and host cores 10-11. The ESP
+digest had already become
+`04fdd21bd8900a9bc725bc4c21764120732078412f3cf413590aa2a680203a65`
+**before the LUKS key was submitted**. The boot then reached A with
+`BootCurrent=0008`, its pinned dm-verity root hash, `SecureBoot=1`,
+`SetupMode=0` and SELinux `Enforcing`; it shut down normally. A full raw
+comparison after shutdown found exactly the same 36 changed bytes in the
+same three 512-byte sectors as the pre-unlock comparison:
+
+| Raw disk sector | Changed bytes | FAT32 interpretation |
+| --- | ---: | --- |
+| 10084 | 2 | `LOADER` directory entry, DOS write-time field |
+| 99278 | 2 | `RANDOM~1` entry in `/loader`, DOS write-time field |
+| 99279 | 32 | Complete content of `/loader/random-seed` |
+
+The FAT32 BPB places the data area at raw sector 10084. The `RANDOM~1`
+entry is 32 bytes long and points to cluster 89197, raw sector 99279.
+After shutdown, a read-only mount found `/loader/random-seed` still 32 bytes
+and the same four EFI files. A, B and fallback UKI hashes were unchanged;
+`fsck.fat -n` passed on a separately extracted partition. No other raw
+sector changed. The [systemd boot random-seed documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd-boot-random-seed.service.html)
+describes EFI boot components refreshing this file before handing control to
+the OS. The direct-UKI setup and the pre-unlock timing are consistent with
+that behavior; the byte comparison alone does not identify the executing
+component. The cloned varstore carried source EFI variable state, including
+an observed `LoaderBootSecret` entry; this replay is a boot-integrity test,
+not evidence that separately deployed clones have independent entropy state.
 
 ## Boundary
 

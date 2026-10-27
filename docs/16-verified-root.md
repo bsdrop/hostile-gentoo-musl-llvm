@@ -75,9 +75,12 @@ Enforcing, then returned to unchanged A after an ordinary reboot.
 The [raw A/B VM launcher](../scripts/launch-verified-root-vm.sh) now checks
 the own-key varstore, encrypted host storage, LUKS UUID, OVMF code digest,
 full ESP image digest and the two-core/RAM budget before QEMU starts. A later
-A-only boot changed the raw ESP digest while its EFI payload hashes and FAT
-filesystem check stayed the same; the launcher requires an explicit new pin
-after reviewing such a change.
+A-only boot changed the raw ESP digest. An isolated
+[byte-level replay](../artifacts/verified-root-host-audited-boot-20261027.md#esp-mutation-replay)
+found only the 32-byte `/loader/random-seed` update and two FAT directory
+write times, already present before LUKS unlock. Its EFI payload hashes and
+FAT check stayed the same. The launcher still requires an explicit new pin
+after reviewing every change; it does not silently exempt seed sectors.
 This gate does not retroactively approve the first B signature or certify
 source and build provenance for a physical release.
 
@@ -103,6 +106,13 @@ Use an available pair of host CPUs and an unused loopback SSH port. The
 private serial unlock helper supplies the separately held test key after
 firmware starts; the launcher never reads it. The cloned ESP and varstore
 are mutable during a boot, so inspect and repin them before another run.
+For an expected seed refresh, retain the previous stopped ESP as a private
+baseline. Compare the *entire* raw image, map every changed byte to the FAT
+entries and seed file, recheck the EFI inventory and hashes on a read-only
+mount, and run `fsck.fat -n` against a separately extracted partition image.
+Only then record the new full-image SHA-256. A copied ESP and OVMF varstore
+also copy entropy state. Reinitialize per-installation seeds and EFI secrets
+before using such clones as independent installations.
 
 ## Trust path to build
 
