@@ -147,6 +147,13 @@ component. The cloned varstore carried source EFI variable state, including
 an observed `LoaderBootSecret` entry; this replay is a boot-integrity test,
 not evidence that separately deployed clones have independent entropy state.
 
+The launcher also gained a host-storage check for its private runtime, which
+holds `OVMF_VARS.fd` and may hold firmware secrets. It now requires the runtime
+itself, as well as both raw images, on encrypted host Btrfs. An owner-only
+tmpfs runtime with a dummy varstore was rejected before any digest check; the
+real encrypted runtime passed that gate and then rejected a deliberately wrong
+OVMF code pin. Neither negative test started QEMU.
+
 ## Boundary
 
 This is a VM boot of the fixed `service-v2` root and the new host-audited UKI.

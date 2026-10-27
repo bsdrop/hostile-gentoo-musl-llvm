@@ -73,8 +73,9 @@ A subsequent [isolated VM boot](../artifacts/verified-root-host-audited-boot-202
 selected that UKI as B with its pinned root hash, Secure Boot on and SELinux
 Enforcing, then returned to unchanged A after an ordinary reboot.
 The [raw A/B VM launcher](../scripts/launch-verified-root-vm.sh) now checks
-the own-key varstore, encrypted host storage, LUKS UUID, OVMF code digest,
-full ESP image digest and the two-core/RAM budget before QEMU starts. A later
+the own-key varstore, encrypted host Btrfs for both images and runtime,
+LUKS UUID, OVMF code digest, full ESP image digest and the two-core/RAM
+budget before QEMU starts. A later
 A-only boot changed the raw ESP digest. An isolated
 [byte-level replay](../artifacts/verified-root-host-audited-boot-20261027.md#esp-mutation-replay)
 found only the 32-byte `/loader/random-seed` update and two FAT directory
@@ -86,10 +87,10 @@ source and build provenance for a physical release.
 
 For another VM-only boot, first reflink a **stopped** 64 GiB LUKS raw disk and
 256 MiB GPT ESP onto encrypted host Btrfs. Put a copy of the own-key
-`OVMF_VARS.fd` in a private `0700` runtime; all three files must be owned
-regular `0600` files. Inspect the ESP's EFI file hashes before pinning its
-complete raw-image SHA-256. The launcher then accepts only the reviewed
-inputs:
+`OVMF_VARS.fd` in a private `0700` runtime on encrypted host Btrfs; all three
+files must be owned regular `0600` files. Inspect the ESP's EFI file hashes
+before pinning its complete raw-image SHA-256. The launcher then accepts only
+the reviewed inputs:
 
 ```sh
 GENTOO_VERIFIED_VM_RUNTIME_DIR="$PRIVATE_RUNTIME" \

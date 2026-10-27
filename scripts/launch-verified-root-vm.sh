@@ -49,12 +49,12 @@ done
    $(stat -c '%d:%i' "$DISK_IMAGE") != $(stat -c '%d:%i' "$ESP_IMAGE") ]] || {
   echo 'This VM trial requires a distinct 64 GiB LUKS disk and 256 MiB GPT ESP' >&2; exit 1
 }
-for path in "$DISK_IMAGE" "$ESP_IMAGE"; do
+for path in "$RUNTIME" "$DISK_IMAGE" "$ESP_IMAGE"; do
   read -r source filesystem < <(findmnt -nr -T "$path" -o SOURCE,FSTYPE)
   source=${source%%\[*}
   [[ $filesystem == btrfs && $source == /dev/mapper/* &&
      $(lsblk -dno TYPE -- "$source") == crypt ]] || {
-    echo "VM raw images must be on encrypted host Btrfs: $path" >&2; exit 1
+    echo "VM runtime and raw images must be on encrypted host Btrfs: $path" >&2; exit 1
   }
 done
 [[ -f $OVMF_CODE && ! -L $OVMF_CODE && -s $OVMF_CODE ]] || {
