@@ -6,11 +6,11 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 usage() {
   echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial|--verified-root-service-v2-trial]" >&2
   echo '       B trial: --root-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
-  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --db-cert-der-sha256 HASH [--module-allowlist PATH]" >&2
+  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --db-cert-der-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
-PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN=''
+PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' INITRD_PIN=''
 ROOT_AUDIT_BUNDLE='' AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
 REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
 INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
@@ -40,6 +40,7 @@ while (($#)); do
     --require-nft-nat) REQUIRE_NFT_NAT=1; shift;;
     --firmware-zstd-only) FIRMWARE_ZSTD_ONLY=1; shift;;
     --db-cert-der-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; DB_DER_PIN=$2; shift 2;;
+    --initrd-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; INITRD_PIN=$2; shift 2;;
     *) usage; exit 2;;
   esac
 done
@@ -61,8 +62,9 @@ if [[ $PROFILE == physical ]]; then
      $VERIFIED_ROOT_SERVICE_TRIAL == 0 && $VERIFIED_ROOT_SERVICE_V2_TRIAL == 0 &&
      -n $STORAGE && ${#INPUTS[@]} -gt 0 &&
      ${#GPUS[@]} -gt 0 && ${#NETWORK[@]} -gt 0 && ${#NET_VENDORS[@]} -gt 0 &&
-     $DB_DER_PIN =~ ^[0-9a-f]{64}$ && -n ${GENTOO_KEY_DIR:-} ]] || {
-    echo 'Physical signing needs explicit hardware, independent db DER pin and GENTOO_KEY_DIR; rescue mode is separate; verified-root trial is VM-only' >&2; exit 2
+     $DB_DER_PIN =~ ^[0-9a-f]{64}$ && $INITRD_PIN =~ ^[0-9a-f]{64}$ &&
+     -n ${GENTOO_KEY_DIR:-} ]] || {
+    echo 'Physical signing needs explicit hardware, independent db DER and initrd SHA-256 pins, and GENTOO_KEY_DIR; rescue mode is separate; verified-root trial is VM-only' >&2; exit 2
   }
   VM_KEY_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/gentooshit-secureboot
   [[ -d $GENTOO_KEY_DIR && ! -L $GENTOO_KEY_DIR &&
@@ -83,7 +85,7 @@ if [[ $PROFILE == physical ]]; then
 else
   [[ -z $STORAGE && ${#INPUTS[@]} -eq 0 && ${#GPUS[@]} -eq 0 &&
      ${#NETWORK[@]} -eq 0 && ${#NET_VENDORS[@]} -eq 0 && ${#DISABLED[@]} -eq 0 &&
-     -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $DB_DER_PIN &&
+     -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $DB_DER_PIN && -z $INITRD_PIN &&
      $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 ]] || {
     echo 'Physical hardware options require --physical-profile' >&2; exit 2
   }
@@ -220,6 +222,10 @@ if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE
     --initrd "$EXPORT/initramfs.img" --profile "$trial_profile" \
     --luks-uuid "$luks_uuid" --filesystem-uuid "$root_uuid"
 fi
+if [[ $PROFILE == physical ]]; then
+  python3 "$REPO/scripts/verify-physical-initrd.py" \
+    --initrd "$EXPORT/initramfs.img" --sha256 "$INITRD_PIN" --root-fs "$ROOT_FS"
+fi
 if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   python3 "$REPO/scripts/audit-verified-root-host-b-trial.py" \
     --bundle "$ROOT_AUDIT_BUNDLE" --fuse2fs "$AUDIT_FUSE2FS" \
@@ -227,6 +233,8 @@ if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
 fi
 selected_cmdline="$EXPORT/boot.cmdline"
 rescue_args=()
+physical_initrd_args=()
+[[ $PROFILE != physical ]] || physical_initrd_args=(--initrd-sha256 "$INITRD_PIN")
 if ((RESCUE_PRE_MOUNT)); then
   [[ -d $(dirname "$OUTPUT") && -O $(dirname "$OUTPUT") &&
      ! -e $OUTPUT && ! -L $OUTPUT ]] || {
@@ -239,4 +247,4 @@ if ((RESCUE_PRE_MOUNT)); then
 fi
 "$REPO/scripts/build-uki.sh" --kernel "$EXPORT/kernel" --initrd "$EXPORT/initramfs.img" \
   --cmdline "$selected_cmdline" --os-release "$EXPORT/os-release" \
-  --uname "$release" --output "$OUTPUT" "${rescue_args[@]}"
+  --uname "$release" --output "$OUTPUT" "${rescue_args[@]}" "${physical_initrd_args[@]}"

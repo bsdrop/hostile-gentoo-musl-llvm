@@ -77,10 +77,12 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                 manifest.write(f"{digest}  {name}\n")
         (self.export / "SHA256SUMS").chmod(0o600)
 
-    def run_builder(self, *, key_dir=None, pin=None, extra=()):
+    def run_builder(self, *, key_dir=None, pin=None, initrd_pin="auto", extra=()):
         env = os.environ.copy()
         env["XDG_STATE_HOME"] = str(self.state)
         env["GENTOO_KEY_DIR"] = str(key_dir or self.key_dir)
+        if initrd_pin == "auto":
+            initrd_pin = hashlib.sha256((self.export / "initramfs.img").read_bytes()).hexdigest()
         command = ("bash", str(SCRIPT), "--export-dir", str(self.export),
                    "--output", str(self.output), "--physical-profile",
                    "--storage", "nvme", "--input", "usb", "--gpu", "amd",
@@ -88,7 +90,8 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                    "--only-net-vendor", "CONFIG_NET_VENDOR_REALTEK",
                    "--module-allowlist", str(MODULES),
                    "--host-kvm", "amd", "--require-nft-nat",
-                   "--db-cert-der-sha256", pin or self.pin, *extra)
+                   "--db-cert-der-sha256", pin or self.pin,
+                   *(("--initrd-sha256", initrd_pin) if initrd_pin else ()), *extra)
         return subprocess.run(command, env=env, capture_output=True, text=True)
 
     def test_physical_config_reaches_binary_binding_gate(self):
@@ -118,6 +121,14 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("independent DER SHA-256 pin", result.stderr)
         self.assertFalse(self.output.exists())
+
+    def test_missing_or_malformed_independent_initrd_pin_is_rejected(self):
+        for pin in (None, "0" * 63, "A" * 64):
+            with self.subTest(pin=pin):
+                result = self.run_builder(initrd_pin=pin)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("independent db DER and initrd SHA-256 pins", result.stderr)
+                self.assertFalse(self.output.exists())
 
     def test_physical_profile_refuses_rescue_shell(self):
         result = self.run_builder(extra=("--rescue-pre-mount",))

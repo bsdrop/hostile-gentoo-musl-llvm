@@ -166,7 +166,10 @@ with the dm-verity ext4 mapping. In a signed **no-hook** negative boot, Dracut
 detected Btrfs but the kernel rejected `noload` for Btrfs, so the mutable
 store did not mount as `/sysroot`. The [trial signing gate](../scripts/build-exported-uki.sh)
 and [independent UKI verifier](../scripts/verify-signed-uki.py) require this
-fixed fail-closed command line. This profile is VM-only.
+fixed fail-closed command line. This profile is VM-only. The physical normal-boot
+signer has a separate [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
+gate with an independent SHA-256 pin and rejects these VM trial hooks. It does
+not approve a physical verified-root initrd or release protocol.
 
 The [initrd approval gate](../scripts/verify-verified-root-initrd.py) now
 runs in both the host signer and the independent postcopy UKI verifier.

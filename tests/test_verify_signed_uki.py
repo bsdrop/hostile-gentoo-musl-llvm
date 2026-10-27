@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,12 @@ class SignedUkiPolicyTests(unittest.TestCase):
         template = (ROOT / "config/secure-boot.cmdline.template").read_text()
         self.cmdline = template.replace("__LUKS_UUID__", LUKS).replace(
             "__ROOT_UUID__", ROOT_UUID)
+
+    def test_malformed_independent_initrd_pin_fails_before_external_tools(self):
+        args = SimpleNamespace(cert_sha256="1" * 64, uki_sha256="2" * 64,
+                               cert_der_sha256=None, initrd_sha256="A" * 64)
+        with self.assertRaisesRegex(MODULE.UkiError, "independent initrd pin"):
+            MODULE.verify(args)
 
     def test_reviewed_ext4_and_btrfs_templates_pass(self):
         MODULE.check_cmdline(self.cmdline.encode(), LUKS, ROOT_UUID, "ext4", None)

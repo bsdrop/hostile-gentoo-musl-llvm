@@ -626,7 +626,8 @@ GENTOO_KEY_DIR="$PHYSICAL_SIGNING_KEY_DIR" scripts/build-exported-uki.sh \
   --network-driver CONFIG_R8169 --only-net-vendor CONFIG_NET_VENDOR_REALTEK \
   --module-allowlist config/hardware/physical-amd-r8169-modules.allow \
   --host-kvm amd --require-nft-nat \
-  --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256"
+  --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
+  --initrd-sha256 "$REVIEWED_INITRD_SHA256"
 ```
 
 Select the actual hardware flags from `host-preflight.sh`; repeat `--input`, `--gpu`,
@@ -635,8 +636,21 @@ Select the actual hardware flags from `host-preflight.sh`; repeat `--input`, `--
 and `--firmware-zstd-only` apply the corresponding config gates. The physical profile
 requires `--physical-only`, rejects the VM test key directory and its copied test certificate,
 verifies the db certificate against the independently recorded **DER** digest also used by
-the efivarfs gate, and
-requires a resolved config with only the selected modular Kconfig symbols. The existing
+the efivarfs gate, and requires a resolved config with only the selected modular Kconfig
+symbols. The
+[`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py) requires the independently
+recorded compressed initrd SHA-256, opens the bounded zstd/newc archive, requires executable
+LUKS and SELinux boot hooks, and rejects VM Dracut modules and the verified-root trial hooks.
+The signer checks the same pin against the resulting signed `.initrd` section before publishing
+the UKI. Derive the reviewed pin from the exact private export in a separate review record;
+`SHA256SUMS` inside that export is an integrity manifest, not an independent approval. The
+existing private VM initrds fail this physical gate. A newly built, hardware-specific physical
+initrd and a real boot still need testing; the gate does not prove device support or approve a
+physical verified-root design. For a candidate that passes the gate, run it with
+`--inventory` and retain its deterministic per-member mode, owner, size, and SHA-256 JSON
+outside the target disk. Inspect boot hooks and policy files against their reviewed sources;
+the inventory makes differences visible but does not prove what compiled binaries will do.
+The existing
 `verify-signed-uki.py --cert-sha256` pins the **PEM file bytes**;
 `--cert-der-sha256` additionally binds that one PEM certificate to the
 independently reviewed DER digest used by the efivarfs gate. Supply both for
@@ -645,6 +659,8 @@ firmware files and the postcopy signed UKI with the separate gates before settin
 BootNext. The [builder trial](../artifacts/physical-uki-export-signer-20261027.md) covers
 profile rejection and VM compatibility; it is not a signed physical-host boot. This
 signer does not make the root-slot and ESP update atomic.
+The [initrd gate record](../artifacts/physical-initrd-signing-gate-20261027.md)
+shows both existing private VM archives rejected even with their correct hashes.
 Before publishing a normal UKI, and again against the file copied to the ESP,
 run the read-only [signed UKI verifier](../scripts/verify-signed-uki.py):
 
@@ -653,6 +669,7 @@ scripts/verify-signed-uki.py \
   --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
   --cert "$DB_CERT" --cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
   --cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
+  --initrd-sha256 "$REVIEWED_INITRD_SHA256" \
   --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
   --root-fs btrfs --root-subvol @B \
   --kernel "$EXPORT/kernel" --config "$EXPORT/kernel.config" \
@@ -661,10 +678,11 @@ scripts/verify-signed-uki.py \
 ```
 
 Inventory both UUIDs from the intended target, and use the actual slot name;
-for ext4 pass `--root-fs ext4` without `--root-subvol`. Keep both SHA-256 pins
+for ext4 pass `--root-fs ext4` without `--root-subvol`. Keep the SHA-256 pins
 outside the target ESP and candidate disk. The verifier
 authenticates the PE signature, compares its five payload sections with the
-reviewed export, checks the kernel's embedded config and release, and rejects
+reviewed export, checks the independent initrd pin and physical archive contents,
+checks the kernel's embedded config and release, and rejects
 a normal boot command line with a recovery shell or SELinux bypass. The
 host running this check needs `sbverify` and GNU `objcopy` in `PATH`. The
 reviewed export still needs the physical kernel-config and PCI alias gates;
@@ -686,6 +704,7 @@ python3 scripts/verify-release-pair.py \
   --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
   --db-cert "$DB_CERT" --db-cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
   --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
+  --initrd-sha256 "$REVIEWED_INITRD_SHA256" \
   --export-dir "$EXPORT" --root-tree "$MOUNTED_B_ROOT" \
   --mapper-device "$TARGET_ROOT_MAPPER" \
   --luks-device "$STABLE_LUKS_PARTITION_BY_ID" \

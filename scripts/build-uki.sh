@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 source "$(dirname "$0")/secure-tool-env.sh"
-usage() { echo "Usage: $0 --kernel FILE --initrd FILE --cmdline FILE --os-release FILE --uname RELEASE --output FILE [--rescue-pre-mount]" >&2; }
-kernel=''; initrd=''; cmdline=''; osrel=''; uname=''; output='' rescue_pre_mount=0
+usage() { echo "Usage: $0 --kernel FILE --initrd FILE --cmdline FILE --os-release FILE --uname RELEASE --output FILE [--rescue-pre-mount] [--initrd-sha256 HASH]" >&2; }
+kernel=''; initrd=''; cmdline=''; osrel=''; uname=''; output='' rescue_pre_mount=0 initrd_pin=''
 while (($#)); do
   case "$1" in
     --kernel) kernel="$2"; shift 2;;
@@ -15,6 +15,7 @@ while (($#)); do
     --uname) uname="$2"; shift 2;;
     --output) output="$2"; shift 2;;
     --rescue-pre-mount) rescue_pre_mount=1; shift;;
+    --initrd-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; initrd_pin="$2"; shift 2;;
     *) usage; exit 2;;
   esac
 done
@@ -25,6 +26,9 @@ done
 [[ ! -e "$output" && ! -L "$output" ]] || { echo "Refusing to replace existing UKI: $output" >&2; exit 1; }
 [[ -d "$(dirname "$output")" && -O "$(dirname "$output")" ]] || { echo 'Output directory must exist and be owned by you' >&2; exit 1; }
 [[ "$uname" =~ ^[A-Za-z0-9._+-]+$ ]] || { echo 'Malformed kernel release' >&2; exit 1; }
+[[ -z $initrd_pin || $initrd_pin =~ ^[0-9a-f]{64}$ ]] || {
+  echo 'Initrd SHA-256 pin must be 64 lowercase hex digits' >&2; exit 2
+}
 if grep -Eq '(^|[[:space:]])(selinux=0|enforcing=0|init=[^[:space:]]+)([[:space:]]|$)' "$cmdline"; then
   echo 'Refusing a UKI with an obvious SELinux/init bypass' >&2; exit 1
 fi
@@ -97,6 +101,11 @@ for pair in "linux:$kernel" "initrd:$initrd" "cmdline:$cmdline" \
     echo "Signed UKI .$section differs from its input" >&2; exit 1
   }
 done
+if [[ -n $initrd_pin ]]; then
+  [[ $(sha256sum "$section_dir/initrd" | cut -d' ' -f1) == "$initrd_pin" ]] || {
+    echo 'Signed UKI .initrd differs from the independently reviewed SHA-256 pin' >&2; exit 1
+  }
+fi
 ukify inspect "$tmp" --all
 chmod 600 "$tmp"
 ln -- "$tmp" "$output"

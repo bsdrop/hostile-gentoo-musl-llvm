@@ -87,6 +87,7 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/run-limited-vm.py",
                 "scripts/verify-signed-uki.py",
                 "scripts/verify-verified-root-initrd.py",
+                "scripts/verify-physical-initrd.py",
                 "scripts/derive-verified-root-b-initrd.py",
                 "scripts/audit-verified-root-b-trial.py",
                 "scripts/audit-verified-root-host-b-trial.py",
@@ -102,7 +103,7 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/verify-recovery-verity.py",
                 "scripts/verify-offdevice-keyed-set.py",
                 "scripts/publish-recovery-bundle.py")
-PYTHON_MODULES = ("scripts/mount_isolation.py",)
+PYTHON_MODULES = ("scripts/mount_isolation.py", "scripts/initrd_archive.py")
 
 
 def contains_private_key(path: Path) -> bool:
