@@ -91,7 +91,10 @@ no reference to this text, then file that.
   and recovered A after a missing-B one-shot failure. An
   [separate file content audit](artifacts/verified-root-content-audit-20261027.md)
   later compared both complete verified roots and found only the reviewed
-  release marker. A [VM recovery supervisor](artifacts/verified-root-automatic-fallback-20261027.md)
+  release marker. A [host pre-sign audit gate](artifacts/verified-root-host-presign-audit-20261027.md)
+  now requires encrypted, read-only A/B exports and checks both full root
+  hashes, file bytes, SELinux labels and metadata before another VM B UKI can
+  be signed. A [VM recovery supervisor](artifacts/verified-root-automatic-fallback-20261027.md)
   reset a failed one-shot B boot once and recovered A; a healthy B boot
   needed no reset. This remains a VM trial; the physical update path is
   unfinished.

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import ssl
 import stat
 import subprocess
@@ -171,6 +172,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         raise UkiError("UKI and certificate pins must be 64 lowercase SHA-256 hex digits")
     if args.cert_der_sha256 is not None and not HEX.fullmatch(args.cert_der_sha256):
         raise UkiError("enrolled db DER pin must be 64 lowercase SHA-256 hex digits")
+    if shutil.which("sbverify") is None:
+        raise UkiError("sbverify is unavailable; source scripts/secure-tool-env.sh or install sbsigntools")
     with tempfile.TemporaryDirectory(prefix="gentooshit-uki-") as temporary:
         work = Path(temporary)
         input_dir = work / "inputs"

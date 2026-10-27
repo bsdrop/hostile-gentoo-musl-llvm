@@ -57,8 +57,20 @@ metadata comparison. It used temporary, private SELinux mount contexts to
 read `shadow_t` while policy stayed Enforcing, and kept the original
 contexts for label, ACL and xattr comparison. Its VM-only checker requires
 the pinned root hashes and exactly the reviewed `os-release` marker addition.
-This inspection happened after B was signed, so a trusted pre-sign build and
-audit boundary remains necessary.
+That inspection happened after B was signed. A later
+[host pre-sign audit](../artifacts/verified-root-host-presign-audit-20261027.md)
+exports both encrypted VM images to a private host Btrfs filesystem, reflinks
+the B destination from A, and requires a read-only audit bundle before the
+VM-only B signer can run. The host verifies both entire dm-verity data ranges
+against the fixed signed roots, compares all logical file bytes and exposed
+metadata, then verifies the inspected reflink views again before signing.
+Hash trees use host fs-verity. Full-image fs-verity returned reproducible
+`EIO` on this host's large sparse shared files, so the audit uses the
+read-only Btrfs snapshot and two complete dm-verity passes for image data.
+The completed host-gated B signing run checked 742,152 filesystem entries;
+the resulting own-key UKI also passed the separate signed-UKI verifier.
+This gate does not retroactively approve the first B signature or certify
+source and build provenance for a physical release.
 
 ## Trust path to build
 
@@ -128,8 +140,9 @@ approvals, not a physical-host signing profile.
   identity, slot, data size, block geometry, hash algorithm, salt, root hash,
   and release. Bind it to a normal signed UKI and reject missing, duplicate
   or override parameters. Independently inspect the candidate's complete
-  file-level change set before signing its new hash; the VM A/B follow-up
-  established only an after-the-fact content audit. Keep private signing
+  file-level change set before signing its new hash; the fixed VM B candidate
+  now has a host audit gate, while a production build and review process is
+  still missing. Keep private signing
   material off the candidate root and ESP.
 - Turn the tested VM state split into a production profile. Provision and
   label `/var`, `/home`, swap and resolver state reproducibly; review the
