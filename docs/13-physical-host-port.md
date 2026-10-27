@@ -533,6 +533,33 @@ reboot**. Never copy the VM's test keys or its `OVMF_VARS.fd` to physical firmwa
 UKI and LUKS construction can be adapted only after the storage and input path works from an
 independent rescue environment. Verify the full boot chain, unlock prompt, root mapping, swap,
 SSH host key, strict SELinux domains, GPU, audio, network, suspend, and recovery on that machine.
+Before publishing a normal UKI, and again against the file copied to the ESP,
+run the read-only [signed UKI verifier](../scripts/verify-signed-uki.py):
+
+```sh
+scripts/verify-signed-uki.py \
+  --uki "$ESP/EFI/Gentoo/A.efi" --uki-sha256 "$REVIEWED_UKI_SHA256" \
+  --cert "$DB_CERT" --cert-sha256 "$REVIEWED_DB_CERT_SHA256" \
+  --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
+  --root-fs btrfs --root-subvol @A \
+  --kernel "$EXPORT/kernel" --config "$EXPORT/kernel.config" \
+  --initrd "$EXPORT/initramfs.img" --cmdline "$EXPORT/boot.cmdline" \
+  --os-release "$EXPORT/os-release" --uname-file "$EXPORT/uname"
+```
+
+Inventory both UUIDs from the intended target, and use the actual slot name;
+for ext4 pass `--root-fs ext4` without `--root-subvol`. Keep both SHA-256 pins
+outside the target ESP and candidate disk. The verifier
+authenticates the PE signature, compares its five payload sections with the
+reviewed export, checks the kernel's embedded config and release, and rejects
+a normal boot command line with a recovery shell or SELinux bypass. The
+host running this check needs `sbverify` and GNU `objcopy` in `PATH`. The
+reviewed export still needs the physical kernel-config and PCI alias gates;
+this command does not establish bootability, firmware support, or Secure Boot
+enrollment. Use it only for normal UKIs; the signed rescue image deliberately
+has a different command-line policy. A
+[PAMD4 trial](../artifacts/signed-uki-postcopy-gate-20261027.md) exercised
+the verifier on an existing signed VM image.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

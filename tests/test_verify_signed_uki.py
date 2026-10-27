@@ -1,0 +1,70 @@
+"""The postcopy UKI gate must reject boot-policy bypasses and split identities."""
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "verify_signed_uki", ROOT / "scripts/verify-signed-uki.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+LUKS = "506514ef-8692-449b-9ee6-6d6114f2160e"
+ROOT_UUID = "7562d444-b585-4afb-9228-09dfa5e1965f"
+
+
+class SignedUkiPolicyTests(unittest.TestCase):
+    def setUp(self):
+        template = (ROOT / "config/secure-boot.cmdline.template").read_text()
+        self.cmdline = template.replace("__LUKS_UUID__", LUKS).replace(
+            "__ROOT_UUID__", ROOT_UUID)
+
+    def test_reviewed_ext4_and_btrfs_templates_pass(self):
+        MODULE.check_cmdline(self.cmdline.encode(), LUKS, ROOT_UUID, "ext4", None)
+        btrfs = (ROOT / "config/secure-boot-btrfs.cmdline.template").read_text()
+        btrfs = btrfs.replace("__LUKS_UUID__", LUKS).replace(
+            "__ROOT_UUID__", ROOT_UUID)
+        MODULE.check_cmdline(btrfs.encode(), LUKS, ROOT_UUID, "btrfs", "@")
+        MODULE.check_cmdline(btrfs.replace("subvol=@", "subvol=@B").encode(),
+                             LUKS, ROOT_UUID, "btrfs", "@B")
+
+    def test_recovery_or_selinux_bypass_is_rejected(self):
+        for suffix in (" rw", " rd.break=pre-mount", " enforcing=00",
+                       " selinux=0", " init=/bin/sh"):
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(
+                    MODULE.UkiError, "recovery, write or SELinux bypass"):
+                MODULE.check_cmdline((self.cmdline.rstrip("\n") + suffix + "\n").encode(),
+                                     LUKS, ROOT_UUID, "ext4", None)
+
+    def test_duplicate_or_split_boot_identity_is_rejected(self):
+        cases = (
+            (self.cmdline.rstrip("\n") + f" root=UUID={ROOT_UUID}\n", "root count"),
+            (self.cmdline.replace(f"rd.luks.name={LUKS}=cryptroot",
+                                  f"rd.luks.name={ROOT_UUID}=cryptroot"), "LUKS identity"),
+            (self.cmdline.replace("lockdown=confidentiality", "lockdown=none"),
+             "lockdown=confidentiality"),
+        )
+        for changed, error in cases:
+            with self.subTest(error=error), self.assertRaisesRegex(MODULE.UkiError, error):
+                MODULE.check_cmdline(changed.encode(), LUKS, ROOT_UUID, "ext4", None)
+
+    def test_hidden_nul_or_extra_line_is_rejected(self):
+        for data in (self.cmdline.encode() + b"rw\n",
+                     self.cmdline.encode().replace(b" ro\n", b" ro\0\n")):
+            with self.subTest(data=data[-12:]), self.assertRaisesRegex(
+                    MODULE.UkiError, "one LF-terminated line"):
+                MODULE.check_cmdline(data, LUKS, ROOT_UUID, "ext4", None)
+
+    def test_target_uuid_and_subvolume_must_match(self):
+        with self.assertRaisesRegex(MODULE.UkiError, "root UUID differs"):
+            MODULE.check_cmdline(self.cmdline.encode(), LUKS, LUKS, "ext4", None)
+        btrfs = (ROOT / "config/secure-boot-btrfs.cmdline.template").read_text()
+        btrfs = btrfs.replace("__LUKS_UUID__", LUKS).replace(
+            "__ROOT_UUID__", ROOT_UUID)
+        with self.assertRaisesRegex(MODULE.UkiError, "root subvolume differs"):
+            MODULE.check_cmdline(btrfs.encode(), LUKS, ROOT_UUID, "btrfs", "@B")
+
+
+if __name__ == "__main__":
+    unittest.main()

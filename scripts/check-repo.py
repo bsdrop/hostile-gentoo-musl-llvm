@@ -71,6 +71,7 @@ AI_DISCLAIMER_SHA256 = "70a7138139d95c96d4748134fc4ca100497e7ac97facaf142bf9194d
 PRIVATE_KEY_MARKER = re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----")
 PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/run-limited-vm.py",
+                "scripts/verify-signed-uki.py",
                 "scripts/verify-module-signatures.py", "scripts/verify-bzimage-config.py",
                 "scripts/verify-physical-kernel-config.py", "scripts/render-host-firewall.py",
                 "scripts/verify-pci-module-aliases.py",

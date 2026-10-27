@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Recheck a normal signed UKI against pinned cert and reviewed inputs.
+
+The exact PE file, certificate and expected inputs are copied from open file
+descriptors before running external tools, so those tools inspect one stable
+set of bytes. This is a read-only predeployment or postcopy gate.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent.parent
+LIMITS = {"uki": 512 * 1024 * 1024, "cert": 16 * 1024,
+          "kernel": 64 * 1024 * 1024, "config": 2 * 1024 * 1024,
+          "initrd": 384 * 1024 * 1024, "cmdline": 16 * 1024,
+          "osrel": 16 * 1024, "uname": 128}
+SECTIONS = {"kernel": "linux", "initrd": "initrd", "cmdline": "cmdline",
+            "osrel": "osrel", "uname": "uname"}
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+RELEASE = re.compile(rb"[A-Za-z0-9._+-]+-strict\n?\Z")
+UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+ROOT_SUBVOL = re.compile(r"@[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+
+
+class UkiError(Exception):
+    """The signed UKI or one of its reviewed inputs is invalid."""
+
+
+def identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (info.st_dev, info.st_ino, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def snapshot(path: Path, target: Path, limit: int, label: str) -> str:
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= limit:
+            raise UkiError(f"{label}: expected a nonempty regular file of at most {limit} bytes")
+        digest = hashlib.sha256()
+        target_fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+        with os.fdopen(target_fd, "wb") as output:
+            while block := os.read(fd, 1024 * 1024):
+                digest.update(block)
+                output.write(block)
+                if output.tell() > limit:
+                    raise UkiError(f"{label}: exceeds its size limit")
+        if identity(before) != identity(os.fstat(fd)) or target.stat().st_size != before.st_size:
+            raise UkiError(f"{label}: changed while being copied")
+        return digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def run(command: list[str], label: str) -> None:
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()[-400:]
+        raise UkiError(f"{label} failed: {detail}")
+
+
+def equal_files(actual: Path, expected: Path, label: str) -> None:
+    try:
+        with actual.open("rb") as left, expected.open("rb") as right:
+            while True:
+                a, b = left.read(1024 * 1024), right.read(1024 * 1024)
+                if a != b:
+                    raise UkiError(f"signed UKI .{label} differs from reviewed input")
+                if not a:
+                    return
+    except FileNotFoundError as error:
+        raise UkiError(f"signed UKI lacks .{label} section") from error
+
+
+def hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while block := source.read(1024 * 1024):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
+                  root_fs: str, root_subvol: str | None) -> None:
+    if not UUID.fullmatch(expected_luks) or not UUID.fullmatch(expected_root):
+        raise UkiError("expected LUKS and root UUIDs must be canonical lowercase UUIDs")
+    if root_fs not in ("ext4", "btrfs"):
+        raise UkiError("expected root filesystem must be ext4 or btrfs")
+    if root_fs == "ext4" and root_subvol is not None:
+        raise UkiError("ext4 does not have a root subvolume")
+    if root_fs == "btrfs" and (root_subvol != "@" and
+                               (root_subvol is None or not ROOT_SUBVOL.fullmatch(root_subvol) or
+                                root_subvol in ("@home", "@swap", "@snapshots"))):
+        raise UkiError("expected Btrfs root subvolume is malformed or reserved")
+    if b"\0" in data or b"\r" in data or not data.endswith(b"\n") or data.count(b"\n") != 1:
+        raise UkiError("kernel command line must be one LF-terminated line without NUL")
+    try:
+        tokens = data.decode("ascii").split()
+    except UnicodeDecodeError as error:
+        raise UkiError("kernel command line contains non-ASCII bytes") from error
+    if any(token.startswith(("init=", "rd.break", "selinux=", "enforcing=")) or
+           token == "rw" for token in tokens):
+        raise UkiError("normal UKI contains a recovery, write or SELinux bypass")
+    for required in ("lsm=landlock,lockdown,yama,selinux",
+                     "lockdown=confidentiality", "ro", "noresume", "debugfs=off"):
+        if tokens.count(required) != 1:
+            raise UkiError(f"kernel command line lacks one exact {required}")
+    for key in ("lsm", "lockdown", "root", "rootfstype", "rootflags",
+                "rd.luks.uuid", "rd.luks.name"):
+        found = [token.split("=", 1)[1] for token in tokens
+                 if token.startswith(key + "=")]
+        expected_count = 1 if key != "rootflags" else 0
+        if key == "rootflags" and root_fs == "btrfs":
+            expected_count = 1
+        if len(found) != expected_count:
+            raise UkiError(f"kernel command line has an unexpected {key} count")
+    luks = next(token.split("=", 1)[1] for token in tokens
+                if token.startswith("rd.luks.uuid="))
+    root = next(token.split("=", 1)[1] for token in tokens if token.startswith("root="))
+    if luks != expected_luks or f"rd.luks.name={expected_luks}=cryptroot" not in tokens:
+        raise UkiError("kernel command line LUKS identity is malformed or inconsistent")
+    if root != f"UUID={expected_root}":
+        raise UkiError("kernel command line root UUID differs from the target")
+    if f"rootfstype={root_fs}" not in tokens:
+        raise UkiError("kernel command line root filesystem differs from the target")
+    if root_fs == "btrfs":
+        rootflags = next(token.split("=", 1)[1] for token in tokens
+                         if token.startswith("rootflags="))
+        if not rootflags.startswith("subvol="):
+            raise UkiError("Btrfs root must select one direct subvolume")
+        subvol = rootflags.removeprefix("subvol=")
+        if subvol != root_subvol:
+            raise UkiError("Btrfs root subvolume differs from the target")
+
+
+def verify(args: argparse.Namespace) -> dict[str, str]:
+    if not HEX.fullmatch(args.cert_sha256) or not HEX.fullmatch(args.uki_sha256):
+        raise UkiError("UKI and certificate pins must be 64 lowercase SHA-256 hex digits")
+    with tempfile.TemporaryDirectory(prefix="gentooshit-uki-") as temporary:
+        work = Path(temporary)
+        input_dir = work / "inputs"
+        section_dir = work / "sections"
+        input_dir.mkdir()
+        section_dir.mkdir()
+        inputs = {"uki": args.uki, "cert": args.cert, "kernel": args.kernel,
+                  "config": args.config, "initrd": args.initrd,
+                  "cmdline": args.cmdline, "osrel": args.os_release,
+                  "uname": args.uname_file}
+        hashes = {name: snapshot(inputs[name], input_dir / name, LIMITS[name], name)
+                  for name in ("uki", "cert")}
+        if hashes["uki"] != args.uki_sha256:
+            raise UkiError("signed UKI differs from the independent SHA-256 pin")
+        if hashes["cert"] != args.cert_sha256:
+            raise UkiError("db certificate differs from the independent SHA-256 pin")
+        hashes.update({name: snapshot(inputs[name], input_dir / name, LIMITS[name], name)
+                       for name in ("kernel", "config", "initrd", "cmdline", "osrel", "uname")})
+        release_data = (input_dir / "uname").read_bytes()
+        if not RELEASE.fullmatch(release_data):
+            raise UkiError("reviewed kernel release is malformed")
+        check_cmdline((input_dir / "cmdline").read_bytes(), args.luks_uuid,
+                      args.root_uuid, args.root_fs, args.root_subvol)
+        run(["sbverify", "--cert", str(input_dir / "cert"), str(input_dir / "uki")],
+            "UKI PE signature")
+        sections = [f"--dump-section=.{section}={section_dir / section}"
+                    for section in SECTIONS.values()]
+        run(["objcopy", *sections, str(input_dir / "uki"), str(work / "inspection.efi")],
+            "UKI section extraction")
+        for source, section in SECTIONS.items():
+            if source == "uname":
+                expected = release_data.removesuffix(b"\n")
+                actual_uname = section_dir / section
+                if (not actual_uname.exists() or actual_uname.stat().st_size != len(expected) or
+                        actual_uname.read_bytes() != expected):
+                    raise UkiError("signed UKI .uname differs from reviewed release")
+            else:
+                equal_files(section_dir / section, input_dir / source, section)
+        run([sys.executable, str(ROOT / "scripts/verify-bzimage-config.py"),
+             "--kernel", str(section_dir / "linux"), "--config", str(input_dir / "config"),
+             "--uname", str(input_dir / "uname")], "embedded bzImage config/release")
+        if hash_file(input_dir / "uki") != hashes["uki"]:
+            raise UkiError("signed UKI snapshot changed during inspection")
+        return {"uki_sha256": hashes["uki"], "db_cert_sha256": hashes["cert"],
+                "kernel_config_sha256": hashes["config"],
+                "release": release_data.decode("ascii").rstrip("\n")}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("uki", "cert", "kernel", "config", "initrd", "cmdline"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--os-release", type=Path, required=True)
+    parser.add_argument("--uname-file", type=Path, required=True)
+    parser.add_argument("--cert-sha256", required=True,
+                        help="db.crt SHA-256 retained outside the candidate disk")
+    parser.add_argument("--uki-sha256", required=True,
+                        help="signed UKI SHA-256 retained outside the target ESP")
+    parser.add_argument("--luks-uuid", required=True,
+                        help="independently inventoried encrypted-root LUKS UUID")
+    parser.add_argument("--root-uuid", required=True,
+                        help="independently inventoried root filesystem UUID")
+    parser.add_argument("--root-fs", choices=("ext4", "btrfs"), required=True)
+    parser.add_argument("--root-subvol", help="required for Btrfs: expected direct @NAME slot")
+    args = parser.parse_args()
+    try:
+        report = verify(args)
+    except (OSError, UkiError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

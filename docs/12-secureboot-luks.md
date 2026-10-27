@@ -418,7 +418,12 @@ its signature again before publishing. A disposable
 [module-free A/B trial](../artifacts/static-uki-ab-20261026.md) caught a real
 bug here: `objcopy --dump-section` without a separate output rewrote the
 signed EFI input in place. OVMF refused that candidate and booted the old A
-slot; the corrected candidate booted and passed the full checks. Copy the resulting EFI file to
+slot; the corrected candidate booted and passed the full checks. The
+[read-only postcopy verifier](../scripts/verify-signed-uki.py) can independently
+recheck a normal signed UKI, its pinned db certificate, all five payload
+sections, and the embedded kernel config/release after copying to an ESP.
+Its [PAMD4 trial](../artifacts/signed-uki-postcopy-gate-20261027.md) used a
+preserved signed image; it does not test a physical firmware boot. Copy the resulting EFI file to
 `/run/secure-migrate/BOOTX64.EFI` over SSH, then run
 `/mnt/hostshare/scripts/install-signed-uki.sh` in the live guest. It writes the only EFI file on
 the new ESP as `/EFI/BOOT/BOOTX64.EFI`. Compare the printed SHA-256 with the host copy, copy the
