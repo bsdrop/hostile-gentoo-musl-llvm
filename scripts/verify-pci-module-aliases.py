@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Check that candidate loadable modules advertise reviewed PCI devices.
+"""Check candidate loadable and built-in drivers against reviewed PCI devices.
 
-Read modules.alias from the *candidate* installed kernel, not the running
-host's kernel unless that is the candidate. This does not load any module.
+Read modules.alias and modules.builtin.modinfo from the *candidate* installed
+kernel, not the running host's kernel unless that is the candidate. This does
+not load any module.
 """
 
 import argparse
 import fnmatch
+import itertools
 import os
 import re
 import stat
@@ -22,29 +24,35 @@ MODALIAS = re.compile(
 MODULE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 EXACT_DEVICE = re.compile(r"PCI:V[0-9A-F]{8}D[0-9A-F]{8}SV")
 MAX_ALIASES = 32 * 1024 * 1024
+BUILTIN_PCI_ALIAS = re.compile(rb"([A-Za-z0-9][A-Za-z0-9_-]*)\.alias=(pci:[A-Za-z0-9*?]+)\Z")
 
 
 class AliasError(Exception):
     """The candidate alias file or requested device is invalid."""
 
 
-def read_alias_file(path: Path) -> list[tuple[str, str]]:
+def read_candidate_file(path: Path, description: str) -> bytes:
     fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
     try:
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_ALIASES:
-            raise AliasError("modules.alias must be a regular file of at most 32 MiB")
+            raise AliasError(f"{description} must be a regular file of at most 32 MiB")
         with os.fdopen(fd, "rb", closefd=False) as stream:
             data = stream.read(MAX_ALIASES + 1)
         if len(data) > MAX_ALIASES:
-            raise AliasError("modules.alias exceeds 32 MiB")
+            raise AliasError(f"{description} exceeds 32 MiB")
         after = os.fstat(fd)
         identity = lambda info: (info.st_dev, info.st_ino, info.st_size,
                                  info.st_mtime_ns, info.st_ctime_ns)
         if identity(before) != identity(after):
-            raise AliasError("modules.alias changed while reading")
+            raise AliasError(f"{description} changed while reading")
     finally:
         os.close(fd)
+    return data
+
+
+def read_alias_file(path: Path) -> list[tuple[str, str]]:
+    data = read_candidate_file(path, "modules.alias")
     try:
         source = data.decode("ascii")
     except UnicodeDecodeError as error:
@@ -59,6 +67,24 @@ def read_alias_file(path: Path) -> list[tuple[str, str]]:
         patterns.append((parts[1].upper(), parts[2].replace("-", "_").lower()))
     if not patterns:
         raise AliasError("modules.alias contains no PCI module aliases")
+    return patterns
+
+
+def read_builtin_modinfo(path: Path) -> list[tuple[str, str]]:
+    data = read_candidate_file(path, "modules.builtin.modinfo")
+    if not data or not data.endswith(b"\0"):
+        raise AliasError("modules.builtin.modinfo must contain NUL-terminated fields")
+    patterns = []
+    for number, field in enumerate(data[:-1].split(b"\0"), 1):
+        if b".alias=pci" not in field:
+            continue
+        match = BUILTIN_PCI_ALIAS.fullmatch(field)
+        if not match:
+            raise AliasError(f"modules.builtin.modinfo field {number}: malformed PCI alias")
+        patterns.append((match[2].decode("ascii").upper(),
+                         match[1].decode("ascii").replace("-", "_").lower()))
+    if not patterns:
+        raise AliasError("modules.builtin.modinfo contains no built-in PCI aliases")
     return patterns
 
 
@@ -97,26 +123,47 @@ def parse_request(raw: str, *, device: bool) -> tuple[str, str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--alias-file", type=Path, required=True,
+    parser.add_argument("--alias-file", type=Path,
                         help="modules.alias from the installed candidate kernel")
+    parser.add_argument("--builtin-modinfo", type=Path,
+                        help="modules.builtin.modinfo from the installed candidate kernel")
     parser.add_argument("--device", action="append", default=[], metavar="BDF=MODULE",
                         help="currently visible PCI address and expected loadable module")
     parser.add_argument("--modalias", action="append", default=[], metavar="ALIAS=MODULE",
                         help="saved exact PCI modalias and expected loadable module")
+    parser.add_argument("--builtin-device", action="append", default=[], metavar="BDF=DRIVER",
+                        help="currently visible PCI address and expected built-in driver")
+    parser.add_argument("--builtin-modalias", action="append", default=[], metavar="ALIAS=DRIVER",
+                        help="saved exact PCI modalias and expected built-in driver")
     args = parser.parse_args()
-    if not args.device and not args.modalias:
-        parser.error("provide at least one --device or --modalias")
+    if not (args.device or args.modalias or args.builtin_device or args.builtin_modalias):
+        parser.error("provide at least one PCI device or modalias request")
+    if (args.device or args.modalias) and args.alias_file is None:
+        parser.error("--alias-file is required for loadable-module requests")
+    if (args.builtin_device or args.builtin_modalias) and args.builtin_modinfo is None:
+        parser.error("--builtin-modinfo is required for built-in driver requests")
+    if (args.alias_file is not None and args.builtin_modinfo is not None and
+            args.alias_file.resolve().parent != args.builtin_modinfo.resolve().parent):
+        parser.error("candidate alias files must come from the same kernel directory")
     try:
-        patterns = read_alias_file(args.alias_file)
-        requests = [parse_request(item, device=True) for item in args.device]
-        requests += [parse_request(item, device=False) for item in args.modalias]
+        module_patterns = read_alias_file(args.alias_file) if (args.device or args.modalias) else []
+        builtin_patterns = read_builtin_modinfo(args.builtin_modinfo) if (
+            args.builtin_device or args.builtin_modalias) else []
+        module_requests = [parse_request(item, device=True) for item in args.device]
+        module_requests += [parse_request(item, device=False) for item in args.modalias]
+        builtin_requests = [parse_request(item, device=True) for item in args.builtin_device]
+        builtin_requests += [parse_request(item, device=False) for item in args.builtin_modalias]
+        requests = module_requests + builtin_requests
         if len({label for label, _, _ in requests}) != len(requests):
             raise AliasError("duplicate PCI device or modalias request")
     except (AliasError, OSError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
     failed = False
-    for label, modalias, expected in requests:
+    evaluations = itertools.chain(
+        ((request, module_patterns, "loadable-module") for request in module_requests),
+        ((request, builtin_patterns, "built-in-driver") for request in builtin_requests))
+    for (label, modalias, expected), patterns, kind in evaluations:
         matching = [(pattern, module) for pattern, module in patterns
                     if fnmatch.fnmatchcase(modalias.upper(), pattern)]
         matches = sorted({module for _, module in matching})
@@ -124,11 +171,11 @@ def main() -> int:
             exact = any(module == expected and EXACT_DEVICE.match(pattern)
                         for pattern, module in matching)
             scope = "exact-device-id" if exact else "wildcard-device-id"
-            print(f"OK {label}: {expected} has a matching PCI alias "
+            print(f"OK {label}: {expected} has a matching {kind} PCI alias "
                   f"(claim={scope}); "
                   f"candidates={','.join(matches)}")
         else:
-            print(f"FAIL {label}: {expected} has no matching loadable-module alias; "
+            print(f"FAIL {label}: {expected} has no matching {kind} alias; "
                   f"candidates={','.join(matches) or 'none'}")
             failed = True
     return int(failed)
