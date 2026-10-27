@@ -272,13 +272,19 @@ taskset -c 4,5 nice -n 10 python3 scripts/verify-recovery-verity.py \
 ```
 
 The [Linux dm-verity documentation](https://www.kernel.org/doc/html/latest/admin-guide/device-mapper/verity.html)
-describes the read-only block mapping and trusted-root-hash boundary. This
-trial verified the files on the host; it has **not** opened a mapping for
-this generation in a signed rescue boot. Its sidecar is a reflinked copy on
-the same backup filesystem, so replicate the complete signed bundles and
-sidecar to separately held encrypted media before treating them as a device
-loss recovery set. Keep the private signer and independent public-key pin
-separate from that media.
+describes the read-only block mapping and trusted-root-hash boundary. The
+[signed rescue follow-up](../artifacts/keyed-verity-signed-rescue-20261027.md)
+booted the V1 `CONFIG_DM_VERITY=y` kernel under the VM's own-key Secure Boot
+varstore. Its embedded
+[`open-keyed-recovery-verity.sh`](../scripts/open-keyed-recovery-verity.sh)
+opened both current root and home streams read-only, authenticated their
+complete contents through the mappings and rejected one-byte data and hash
+tree changes made only to disposable reflinks. This trial did not run
+`btrfs receive` from those mappings or test a physical machine. The sidecar
+remains a reflinked copy on the same backup filesystem, so replicate the
+complete signed bundles and sidecar to separately held encrypted media before
+treating them as a device-loss recovery set. Keep the private signer and
+independent public-key pin separate from that media.
 
 ## Restore verification
 

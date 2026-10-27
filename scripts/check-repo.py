@@ -38,6 +38,7 @@ SHELL_FILES = [
     "scripts/close-keyed-home-migration.sh",
     "scripts/restore-keyed-system-vm.sh",
     "scripts/seal-recovery-bundle-btrfs.sh",
+    "scripts/open-keyed-recovery-verity.sh",
     "scripts/finalize-keyed-home-migration.sh",
     "scripts/keyed-homectl.sh",
     "scripts/verify-keyed-home.sh",
