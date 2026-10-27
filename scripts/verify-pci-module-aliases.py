@@ -20,6 +20,7 @@ MODALIAS = re.compile(
     r"sd[0-9a-fA-F]{8}bc[0-9a-fA-F]{2}sc[0-9a-fA-F]{2}i[0-9a-fA-F]{2}\Z"
 )
 MODULE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
+EXACT_DEVICE = re.compile(r"PCI:V[0-9A-F]{8}D[0-9A-F]{8}SV")
 MAX_ALIASES = 32 * 1024 * 1024
 
 
@@ -116,10 +117,15 @@ def main() -> int:
         return 1
     failed = False
     for label, modalias, expected in requests:
-        matches = sorted({module for pattern, module in patterns
-                          if fnmatch.fnmatchcase(modalias.upper(), pattern)})
+        matching = [(pattern, module) for pattern, module in patterns
+                    if fnmatch.fnmatchcase(modalias.upper(), pattern)]
+        matches = sorted({module for _, module in matching})
         if expected in matches:
-            print(f"OK {label}: {expected} advertises this PCI modalias; "
+            exact = any(module == expected and EXACT_DEVICE.match(pattern)
+                        for pattern, module in matching)
+            scope = "exact-device-id" if exact else "wildcard-device-id"
+            print(f"OK {label}: {expected} has a matching PCI alias "
+                  f"(claim={scope}); "
                   f"candidates={','.join(matches)}")
         else:
             print(f"FAIL {label}: {expected} has no matching loadable-module alias; "

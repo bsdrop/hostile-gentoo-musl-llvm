@@ -118,7 +118,9 @@ python3 scripts/verify-pci-module-aliases.py \
 Use `--modalias EXACT_PCI_MODALIAS=MODULE` with a reviewed preflight record
 when the build machine cannot see the target PCI bus. The alias
 gate only covers **loadable modules**, so it does not prove built-in storage
-or input drivers. A matching alias does not prove that firmware exists, that
+or input drivers. It marks a match to a broad `d*` PCI alias as
+`claim=wildcard-device-id`; such a match does not declare the exact device ID.
+A matching alias does not prove that firmware exists, that
 the module is signed, or that the card works on a real boot; use the existing
 signature and firmware checks, then test the actual hardware. A module-capable
 kernel must also supply an exact
@@ -131,7 +133,8 @@ for a hybrid laptop and `--input` for an independent unlock keyboard path.
 
 The [host-kernel alias trial](../artifacts/pci-module-alias-gate-20261027.md)
 shows the new gate accepting the inventoried AMD and Realtek devices and
-rejecting i915 for the AMD GPU. It does not test a Gentoo candidate.
+rejecting i915 for the AMD GPU. It also found a generic matching alias in
+the exported PAMD5D Gentoo `amdgpu.ko`; physical probing is still untested.
 
 For the current host inventory, the candidate-only config check is:
 

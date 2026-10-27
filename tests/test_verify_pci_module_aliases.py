@@ -30,7 +30,9 @@ class PciModuleAliasTest(unittest.TestCase):
         return subprocess.run(command, capture_output=True, text=True, check=False)
 
     def test_claimed_id_passes_and_wrong_driver_fails(self):
-        self.assertEqual(self.gate(f"{AMD_ALIAS}=amdgpu").returncode, 0)
+        claimed = self.gate(f"{AMD_ALIAS}=amdgpu")
+        self.assertEqual(claimed.returncode, 0)
+        self.assertIn("claim=exact-device-id", claimed.stdout)
         wrong = self.gate(f"{AMD_ALIAS}=i915")
         self.assertEqual(wrong.returncode, 1)
         self.assertIn("no matching loadable-module alias", wrong.stdout)
@@ -42,6 +44,12 @@ class PciModuleAliasTest(unittest.TestCase):
         malformed = self.gate("pci:v00001002=amdgpu")
         self.assertEqual(malformed.returncode, 1)
         self.assertIn("invalid supplied PCI modalias", malformed.stderr)
+
+    def test_wildcard_device_claim_is_visible(self):
+        self.aliases.write_text("alias pci:v00001002d*sv*sd*bc03sc00i00* amdgpu\n")
+        result = self.gate(f"{AMD_ALIAS}=amdgpu")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("claim=wildcard-device-id", result.stdout)
 
 
 if __name__ == "__main__":
