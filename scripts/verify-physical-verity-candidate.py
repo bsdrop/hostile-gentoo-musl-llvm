@@ -15,6 +15,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mount_isolation import MountIsolationError, check_exclusive_readonly_mount
+
 
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -44,13 +47,45 @@ def regular(path: Path, label: str) -> os.stat_result:
 def digest_file(path: Path, limit: int) -> str:
     result = hashlib.sha256()
     seen = 0
-    with path.open("rb") as stream:
-        while block := stream.read(1024 * 1024):
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
+                before.st_uid != os.geteuid() or before.st_mode & 0o022 or
+                before.st_size > limit):
+            raise CandidateError(f"unsafe or oversized candidate file: {path}")
+        while block := os.read(fd, 1024 * 1024):
             seen += len(block)
             if seen > limit:
                 raise CandidateError(f"file exceeds the reviewed size limit: {path}")
             result.update(block)
+        after = os.fstat(fd)
+        if (seen != before.st_size or
+                any(getattr(before, field) != getattr(after, field) for field in
+                    ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns"))):
+            raise CandidateError(f"candidate file changed during hashing: {path}")
+    finally:
+        os.close(fd)
     return result.hexdigest()
+
+
+def read_manifest(path: Path) -> tuple[bytes, os.stat_result]:
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
+                before.st_uid != os.geteuid() or before.st_mode & 0o022 or
+                before.st_size > MAX_MANIFEST):
+            raise CandidateError("manifest is unsafe or oversized")
+        data = os.read(fd, MAX_MANIFEST + 1)
+        after = os.fstat(fd)
+        if len(data) != before.st_size or any(
+                getattr(before, field) != getattr(after, field) for field in
+                ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")):
+            raise CandidateError("manifest changed during inspection")
+        return data, before
+    finally:
+        os.close(fd)
 
 
 def parse_manifest(data: bytes) -> dict[str, str | int]:
@@ -113,6 +148,81 @@ def command(argv: list[str], label: str, timeout: int = 60) -> str:
     return result.stdout.strip()
 
 
+def block_id(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    if not stat.S_ISBLK(info.st_mode):
+        raise CandidateError(f"expected one block device: {path}")
+    return os.major(info.st_rdev), os.minor(info.st_rdev)
+
+
+def check_store_mount_record(record: dict, store: Path, mapper: Path) -> Path:
+    source = record.get("source")
+    options = record.get("options")
+    if (record.get("target") != str(store) or record.get("fstype") != "btrfs" or
+            record.get("fsroot") != "/" or not isinstance(source, str) or
+            source.split("[", 1)[0] != str(mapper) or
+            ("[" in source and not source.endswith("[/]")) or
+            not isinstance(options, str) or "ro" not in options.split(",")):
+        raise CandidateError("store is not the top-level read-only Btrfs mapper mount")
+    return Path(source.split("[", 1)[0])
+
+
+def check_storage(args: argparse.Namespace, values: dict[str, str | int]) -> tuple:
+    """Bind the read-only top-level store mount to one reviewed LUKS device."""
+    store = args.store_mount
+    mapper = args.mapper_device
+    luks = args.luks_device
+    if (os.geteuid() != 0 or store is None or mapper is None or luks is None or
+            not store.is_absolute() or store.is_symlink() or
+            not store.is_dir() or store.resolve() != store or
+            args.slot_dir.parent != store or
+            mapper.parent != Path("/dev/mapper") or
+            not re.fullmatch(r"[A-Za-z0-9._+-]+", mapper.name) or
+            luks.parent != Path("/dev/disk/by-id") or not luks.is_symlink()):
+        raise CandidateError("physical store needs root, a real mountpoint, direct slot and reviewed devices")
+    mountinfo = check_exclusive_readonly_mount(store, "btrfs")
+    try:
+        records = json.loads(command(
+            ["findmnt", "--json", "--mountpoint", str(store),
+             "--output", "TARGET,SOURCE,FSTYPE,FSROOT,OPTIONS"],
+            "store mount lookup"))["filesystems"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise CandidateError("store mount inventory is malformed") from error
+    if not isinstance(records, list) or len(records) != 1 or not isinstance(records[0], dict):
+        raise CandidateError("expected exactly one store mount")
+    record = records[0]
+    mount_source = check_store_mount_record(record, store, mapper)
+    mapper_id = block_id(mapper)
+    luks_id = block_id(luks)
+    if block_id(mount_source) != mapper_id:
+        raise CandidateError("store mount differs from the reviewed LUKS mapper")
+    dm = Path(f"/sys/dev/block/{mapper_id[0]}:{mapper_id[1]}")
+    expected_dm = f"CRYPT-LUKS2-{str(values['luks_uuid']).replace('-', '')}-{mapper.name}"
+    if ((dm / "dm/name").read_text().strip() != mapper.name or
+            (dm / "dm/uuid").read_text().strip() != expected_dm):
+        raise CandidateError("store mapper is not the reviewed LUKS2 mapping")
+    slaves = list((dm / "slaves").iterdir())
+    if len(slaves) != 1 or (slaves[0] / "dev").read_text().strip() != f"{luks_id[0]}:{luks_id[1]}":
+        raise CandidateError("store mapper has an unreviewed backing device")
+    for uuid, expected in ((values["luks_uuid"], luks_id),
+                           (values["store_uuid"], mapper_id)):
+        if block_id(Path("/dev/disk/by-uuid") / uuid) != expected:
+            raise CandidateError("store UUID alias differs from the reviewed device chain")
+    if (command(["cryptsetup", "luksUUID", str(luks)], "LUKS UUID") != values["luks_uuid"] or
+            command(["blkid", "-s", "TYPE", "-o", "value", str(mapper)],
+                    "store filesystem type") != "btrfs" or
+            command(["blkid", "-s", "UUID", "-o", "value", str(mapper)],
+                    "store filesystem UUID") != values["store_uuid"]):
+        raise CandidateError("store LUKS header or Btrfs identity differs")
+    devices = list((Path("/sys/fs/btrfs") / values["store_uuid"] / "devices").iterdir())
+    if len(devices) != 1 or devices[0].name != mapper.resolve().name:
+        raise CandidateError("store Btrfs filesystem spans a different or multiple devices")
+    if command(["btrfs", "property", "get", "-ts", str(args.slot_dir), "ro"],
+               "candidate subvolume property") != "ro=true":
+        raise CandidateError("candidate is not a read-only Btrfs subvolume")
+    return record, mapper_id, luks_id, mountinfo
+
+
 def verify(args: argparse.Namespace) -> dict[str, str | int]:
     if not HEX.fullmatch(args.manifest_sha256):
         raise CandidateError("independent manifest SHA-256 pin is malformed")
@@ -122,12 +232,9 @@ def verify(args: argparse.Namespace) -> dict[str, str | int]:
         if not UUID.fullmatch(getattr(args, name)):
             raise CandidateError(f"independent {name} is malformed")
     manifest_info = regular(args.manifest, "manifest")
-    if manifest_info.st_size > MAX_MANIFEST:
-        raise CandidateError("manifest exceeds its size limit")
-    with args.manifest.open("rb") as stream:
-        data = stream.read(MAX_MANIFEST + 1)
-    if len(data) > MAX_MANIFEST:
-        raise CandidateError("manifest exceeds its size limit")
+    data, opened_info = read_manifest(args.manifest)
+    if (manifest_info.st_dev, manifest_info.st_ino) != (opened_info.st_dev, opened_info.st_ino):
+        raise CandidateError("manifest path changed before inspection")
     if hashlib.sha256(data).hexdigest() != args.manifest_sha256:
         raise CandidateError("manifest differs from the independent SHA-256 pin")
     values = parse_manifest(data)
@@ -137,6 +244,7 @@ def verify(args: argparse.Namespace) -> dict[str, str | int]:
     slot_dir = args.slot_dir
     if slot_dir.is_symlink() or not slot_dir.is_dir() or slot_dir.name != values["subvolume"]:
         raise CandidateError("candidate slot directory differs from the manifest")
+    storage_before = None if args.file_only else check_storage(args, values)
     image = slot_dir / values["data_file"]
     tree = slot_dir / values["hash_file"]
     image_info = regular(image, "data image")
@@ -169,13 +277,17 @@ def verify(args: argparse.Namespace) -> dict[str, str | int]:
             not unchanged(manifest_info, regular(args.manifest, "manifest")) or
             digest_file(args.manifest, MAX_MANIFEST) != args.manifest_sha256):
         raise CandidateError("candidate or manifest changed during verification")
+    if not args.file_only and check_storage(args, values) != storage_before:
+        raise CandidateError("reviewed storage chain changed during verification")
     return {"format": values["format"], "slot": values["slot"],
             "release": values["release"], "luks_uuid": values["luks_uuid"],
             "store_uuid": values["store_uuid"], "root_uuid": values["root_uuid"],
             "manifest_sha256": args.manifest_sha256,
             "root_hash": values["root_hash"], "data_sha256": data_sha256,
             "data_bytes": values["data_bytes"],
-            "hash_bytes": values["hash_bytes"], "verified": "complete-data-and-tree"}
+            "hash_bytes": values["hash_bytes"],
+            "verified": "complete-data-and-tree" if args.file_only else
+            "complete-data-tree-and-readonly-luks-store"}
 
 
 def main() -> int:
@@ -183,6 +295,14 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--slot-dir", type=Path, required=True)
+    parser.add_argument("--store-mount", type=Path,
+                        help="read-only top-level Btrfs mount for the physical gate")
+    parser.add_argument("--mapper-device", type=Path,
+                        help="reviewed /dev/mapper/NAME containing the store")
+    parser.add_argument("--luks-device", type=Path,
+                        help="independently inventoried /dev/disk/by-id/ LUKS partition")
+    parser.add_argument("--file-only", action="store_true",
+                        help="test/copied-file mode; does not verify physical storage")
     parser.add_argument("--slot", required=True)
     parser.add_argument("--release", required=True)
     for name in ("luks_uuid", "store_uuid", "root_uuid"):
@@ -190,7 +310,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         report = verify(args)
-    except (CandidateError, OSError, ValueError) as error:
+    except (CandidateError, MountIsolationError, OSError, ValueError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
     print(json.dumps(report, sort_keys=True))

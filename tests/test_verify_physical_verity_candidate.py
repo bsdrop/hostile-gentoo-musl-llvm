@@ -32,6 +32,19 @@ def manifest(root_hash: str, tree_hash: str, tree_size: int) -> bytes:
 
 
 class PhysicalVerityCandidateTests(unittest.TestCase):
+    def test_store_mount_must_be_top_level_readonly_mapper(self):
+        store = Path("/mnt/reviewed-store")
+        mapper = Path("/dev/mapper/cryptroot")
+        record = {"target": str(store), "source": str(mapper) + "[/]",
+                  "fstype": "btrfs", "fsroot": "/", "options": "ro,nosuid,nodev"}
+        self.assertEqual(MODULE.check_store_mount_record(record, store, mapper), mapper)
+        for changed in ({"source": "/dev/mapper/other[/]"},
+                        {"source": str(mapper) + "[/@B]"},
+                        {"fsroot": "/@B"}, {"options": "rw,nosuid"},
+                        {"options": ["ro"]}, {"fstype": "ext4"}):
+            with self.subTest(changed=changed), self.assertRaises(MODULE.CandidateError):
+                MODULE.check_store_mount_record({**record, **changed}, store, mapper)
+
     def test_strict_manifest_rejects_geometry_and_identity_aliases(self):
         base = manifest("1" * 64, "2" * 64, 4096)
         self.assertEqual(MODULE.parse_manifest(base)["data_blocks"], 1024)
@@ -73,9 +86,13 @@ class PhysicalVerityCandidateTests(unittest.TestCase):
             args = argparse.Namespace(manifest=record,
                                       manifest_sha256=hashlib.sha256(payload).hexdigest(),
                                       slot_dir=slot, slot="B", release=RELEASE,
-                                      luks_uuid=LUKS, store_uuid=STORE, root_uuid=ROOT_UUID)
+                                      luks_uuid=LUKS, store_uuid=STORE, root_uuid=ROOT_UUID,
+                                      file_only=True, store_mount=None,
+                                      mapper_device=None, luks_device=None)
             report = MODULE.verify(args)
             self.assertEqual(report["verified"], "complete-data-and-tree")
+            with self.assertRaisesRegex(MODULE.CandidateError, "physical store needs root"):
+                MODULE.verify(argparse.Namespace(**{**vars(args), "file_only": False}))
             with image.open("r+b") as stream:
                 stream.seek(2 * 1024 * 1024)
                 stream.write(b"corrupted data")
