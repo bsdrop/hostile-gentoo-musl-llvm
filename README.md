@@ -94,7 +94,9 @@ no reference to this text, then file that.
   release marker. A [host pre-sign audit gate](artifacts/verified-root-host-presign-audit-20261027.md)
   now requires encrypted, read-only A/B exports and checks both full root
   hashes, file bytes, SELinux labels and metadata before another VM B UKI can
-  be signed. A [VM recovery supervisor](artifacts/verified-root-automatic-fallback-20261027.md)
+  be signed. The [host-audited UKI boot](artifacts/verified-root-host-audited-boot-20261027.md)
+  then selected B under own-key Secure Boot and SELinux Enforcing and returned
+  to A on the next ordinary reboot. A [VM recovery supervisor](artifacts/verified-root-automatic-fallback-20261027.md)
   reset a failed one-shot B boot once and recovered A; a healthy B boot
   needed no reset. This remains a VM trial; the physical update path is
   unfinished.

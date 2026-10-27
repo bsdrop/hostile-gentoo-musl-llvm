@@ -28,6 +28,7 @@ SHELL_FILES = [
     "scripts/build-exported-uki.sh",
     "scripts/export-running-btrfs-uki.sh",
     "scripts/launch-secure-disk.sh",
+    "scripts/launch-verified-root-vm.sh",
     "scripts/verify-secureboot-vars.sh",
     "scripts/migrate-to-luks.sh",
     "scripts/launch-migration.sh",
@@ -327,21 +328,30 @@ def main() -> int:
         if item not in installer:
             problems.append(f"scripts/install.sh: missing VM firewall integration: {item}")
     for name in ("launch-vm.sh", "launch-disk.sh", "launch-migration.sh",
-                 "launch-secure-disk.sh"):
+                 "launch-secure-disk.sh", "launch-verified-root-vm.sh"):
         launcher = (ROOT / "scripts" / name).read_text()
         if '[[ "$CPUS" =~ ^[12]$ ]]' not in launcher:
             problems.append(f"scripts/{name}: two-vCPU ceiling is missing")
         if ('"$REPO/scripts/run-limited-vm.py" --memory-mb "$MEMORY_MB" '
                 '--vcpus "$CPUS" -- qemu-system-x86_64') not in launcher:
             problems.append(f"scripts/{name}: host CPU and RAM gate is missing")
-        disk_ids = ("sourcedisk", "targetdisk") if name == "launch-migration.sh" else ("guestdisk",)
+        disk_ids = (("sourcedisk", "targetdisk") if name == "launch-migration.sh" else
+                    ("guestdisk", "esp") if name == "launch-verified-root-vm.sh" else
+                    ("guestdisk",))
         required_devices = [
             *(f"-device virtio-blk-pci,drive={disk},disable-legacy=on" for disk in disk_ids),
             "virtio-net-pci,netdev=net0,disable-legacy=on",
             "virtio-rng-pci,rng=rng0,disable-legacy=on",
         ]
-        if name in ("launch-disk.sh", "launch-secure-disk.sh"):
+        if name in ("launch-disk.sh", "launch-secure-disk.sh",
+                    "launch-verified-root-vm.sh"):
             required_devices.append("drive=guestdisk,disable-legacy=on,addr=0x7")
+        if name == "launch-verified-root-vm.sh":
+            required_devices.extend(("drive=esp,disable-legacy=on,addr=0x8",
+                                     "GENTOO_VERIFIED_VM_ESP_SHA256",
+                                     "GENTOO_VERIFIED_VM_OVMF_SHA256",
+                                     "GENTOO_VERIFIED_VM_LUKS_UUID",
+                                     "verify-secureboot-vars.sh"))
         if any(device not in launcher for device in required_devices) or 'if=virtio' in launcher:
             problems.append(f"scripts/{name}: modern-only virtio devices required")
     if '[[ "$KERNEL_JOBS" =~ ^[12]$ ]]' not in installer:

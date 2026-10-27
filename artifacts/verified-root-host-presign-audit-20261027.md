@@ -162,7 +162,9 @@ It reported the same UKI SHA-256, db certificate SHA-256
 and DER SHA-256
 `34c2ece77113299ee7559664b2c46f30caaa333c75f091c6b6ec6183c95917b5`.
 The signed artifact remains in the private VM trial directory; this follow-up
-did not install it to an ESP or repeat a guest boot.
+did not install it to an ESP or repeat a guest boot. A separate
+[isolated boot follow-up](verified-root-host-audited-boot-20261027.md) later
+put this exact UKI on a cloned ESP and observed B and the return to A.
 
 ## Limits
 

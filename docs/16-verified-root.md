@@ -69,8 +69,40 @@ Hash trees use host fs-verity. Full-image fs-verity returned reproducible
 read-only Btrfs snapshot and two complete dm-verity passes for image data.
 The completed host-gated B signing run checked 742,152 filesystem entries;
 the resulting own-key UKI also passed the separate signed-UKI verifier.
+A subsequent [isolated VM boot](../artifacts/verified-root-host-audited-boot-20261027.md)
+selected that UKI as B with its pinned root hash, Secure Boot on and SELinux
+Enforcing, then returned to unchanged A after an ordinary reboot.
+The [raw A/B VM launcher](../scripts/launch-verified-root-vm.sh) now checks
+the own-key varstore, encrypted host storage, LUKS UUID, OVMF code digest,
+full ESP image digest and the two-core/RAM budget before QEMU starts. A later
+A-only boot changed the raw ESP digest while its EFI payload hashes and FAT
+filesystem check stayed the same; the launcher requires an explicit new pin
+after reviewing such a change.
 This gate does not retroactively approve the first B signature or certify
 source and build provenance for a physical release.
+
+For another VM-only boot, first reflink a **stopped** 64 GiB LUKS raw disk and
+256 MiB GPT ESP onto encrypted host Btrfs. Put a copy of the own-key
+`OVMF_VARS.fd` in a private `0700` runtime; all three files must be owned
+regular `0600` files. Inspect the ESP's EFI file hashes before pinning its
+complete raw-image SHA-256. The launcher then accepts only the reviewed
+inputs:
+
+```sh
+GENTOO_VERIFIED_VM_RUNTIME_DIR="$PRIVATE_RUNTIME" \
+GENTOO_VERIFIED_VM_ROOT_IMAGE="$CLONED_LUKS_RAW" \
+GENTOO_VERIFIED_VM_ESP_IMAGE="$CLONED_ESP_RAW" \
+GENTOO_VERIFIED_VM_ESP_SHA256="$REVIEWED_ESP_SHA256" \
+GENTOO_VERIFIED_VM_OVMF_SHA256="$REVIEWED_OVMF_SHA256" \
+GENTOO_VERIFIED_VM_LUKS_UUID="$REVIEWED_LUKS_UUID" \
+GENTOO_HOST_CPUSET=10,11 GENTOO_CPUS=1 GENTOO_MEMORY_MB=4096 \
+GENTOO_SSH_PORT=2250 scripts/launch-verified-root-vm.sh
+```
+
+Use an available pair of host CPUs and an unused loopback SSH port. The
+private serial unlock helper supplies the separately held test key after
+firmware starts; the launcher never reads it. The cloned ESP and varstore
+are mutable during a boot, so inspect and repin them before another run.
 
 ## Trust path to build
 
