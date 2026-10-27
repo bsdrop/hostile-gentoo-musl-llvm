@@ -630,6 +630,35 @@ revocations. It does not prove firmware enforcement, option-ROM policy, actual U
 LUKS unlock or recovery; test these separately on the hardware. A root-compromised running OS
 can spoof its own efivarfs view. The [synthetic fixture and present-host negative
 run](../artifacts/physical-secureboot-readonly-gate-20261027.md) are not a physical own-key boot.
+After booting the selected physical-profile UKI, run the separate
+[`verify-physical-running-boot.py`](../scripts/verify-physical-running-boot.py)
+gate as confined `sysadm_t` root. Supply the intended root partition's direct
+`/dev/disk/by-id/` link and independent pins kept outside the candidate root:
+
+```sh
+python3 scripts/verify-physical-running-boot.py \
+  --release "$REVIEWED_RELEASE" \
+  --luks-device "$STABLE_LUKS_PARTITION_BY_ID" \
+  --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
+  --root-fs btrfs --root-subvol @B \
+  --config-sha256 "$REVIEWED_KERNEL_CONFIG_SHA256" \
+  --pk-cert "$PHYSICAL_PK_CERT" --pk-sha256 "$REVIEWED_PK_DER_SHA256" \
+  --kek-cert "$PHYSICAL_KEK_CERT" --kek-sha256 "$REVIEWED_KEK_DER_SHA256" \
+  --db-cert "$PHYSICAL_DB_CERT" --db-sha256 "$REVIEWED_DB_DER_SHA256"
+```
+
+For ext4, use `--root-fs ext4` and omit `--root-subvol`. The gate reads the
+active firmware certs, exact `/proc/cmdline` template and running embedded
+kernel config, `sysadm_t` and strict SELinux, audit counters, the root mount,
+LUKS2 header and device-mapper topology, by-id and by-UUID aliases, and the
+filesystem UUID. It rereads the device chain before returning JSON. It does
+not write firmware variables, remount filesystems or modify BootNext. Run
+the independent signed-UKI, ESP and offline release-pair checks as well:
+the running system's own observations cannot attest its exact kernel bytes
+or defeat a privileged attacker who already controls that root. The
+[NVMe/own-key VM trial](../artifacts/physical-running-boot-gate-20261027.md)
+passed the live gate and rejected a different root UUID; physical hardware
+still needs its own run.
 The VM's `build-exported-uki.sh` used to require Virtio block and RNG drivers, so it could
 not sign a deliberately host-only kernel through its reviewed export path. The helper now
 has an explicit **physical profile**. First produce a private export containing `kernel`,
