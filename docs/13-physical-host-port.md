@@ -657,6 +657,8 @@ python3 scripts/verify-release-pair.py \
   --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
   --db-cert "$DB_CERT" --db-cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
   --export-dir "$EXPORT" --root-tree "$MOUNTED_B_ROOT" \
+  --mapper-device "$TARGET_ROOT_MAPPER" \
+  --luks-device "$STABLE_LUKS_PARTITION_BY_ID" \
   --release "$REVIEWED_B_RELEASE" \
   --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
   --root-fs btrfs --root-subvol @B \
@@ -666,12 +668,19 @@ python3 scripts/verify-release-pair.py \
 
 All pins and the release must come from a record held outside the candidate
 root and ESP. For a module-free kernel, omit the module allowlist and build
-certificate pin. The tool inspects **files**, so first establish separately
-that `--root-tree` really is the intended, unlocked LUKS filesystem and Btrfs
-subvolume; a copied directory with matching contents can also pass. It does
-not make root userspace immutable after inspection or prove a physical boot.
+certificate pin. The physical gate requires `--root-tree` to be an exact
+**read-only mountpoint** of the selected ext4 root or Btrfs subvolume. It checks
+the mount source against the supplied `/dev/mapper/NAME`, the mapper's LUKS2
+UUID and sole underlying `/dev/disk/by-id/` device through device-mapper sysfs,
+and both filesystem UUID aliases. It rereads this topology after scanning the
+files. For a copied test tree, `--file-only` skips all mount/device proof and
+labels its result accordingly. A different writable mount of the same Btrfs
+filesystem, a privileged local adversary, or later changes can still mutate
+the candidate; the check does not make root userspace immutable or prove a
+physical boot.
 The [release-pair trial](../artifacts/release-pair-gate-20261027.md) used a
-disposable signed UKI and 11 actual Gentoo modules; no running VM was changed.
+disposable signed UKI, 11 actual Gentoo modules and a read-only inspection of
+the present host's mount topology; no running VM was changed.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

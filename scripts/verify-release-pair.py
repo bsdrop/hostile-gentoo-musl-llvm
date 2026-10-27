@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Bind a reviewed signed UKI to one complete on-disk Gentoo root release.
+"""Bind a signed UKI to one mounted, encrypted Gentoo root release.
 
-This is a read-only file-content gate. The caller must separately prove that
---root-tree is the intended unlocked LUKS filesystem and Btrfs root slot.
+The default physical gate checks the read-only mount and its LUKS2 backing
+device. --file-only explicitly limits the check to a copied test tree.
 """
 
 import argparse
@@ -110,6 +110,93 @@ def run(command: list[str], label: str) -> str:
     return result.stdout.strip()
 
 
+def mount_record(root: Path) -> dict[str, str]:
+    output = run(["findmnt", "--json", "--mountpoint", str(root),
+                  "--output", "TARGET,SOURCE,FSTYPE,FSROOT,OPTIONS"],
+                 "exact root mount lookup")
+    try:
+        records = json.loads(output)["filesystems"]
+    except (KeyError, TypeError) as error:
+        raise PairError("findmnt returned malformed mount JSON") from error
+    if not isinstance(records, list) or len(records) != 1 or not isinstance(records[0], dict):
+        raise PairError("expected exactly one root mount")
+    return records[0]
+
+
+def check_mount_record(record: dict[str, str], root: Path, root_fs: str,
+                       root_subvol: str | None, *, require_ro: bool = True) -> Path:
+    expected_root = "/" if root_fs == "ext4" else f"/{root_subvol}"
+    if (record.get("target") != str(root) or record.get("fstype") != root_fs or
+            record.get("fsroot") != expected_root):
+        raise PairError("mount target, filesystem or selected root subvolume differs")
+    options = record.get("options")
+    if not isinstance(options, str) or (require_ro and "ro" not in options.split(",")):
+        raise PairError("target root must be mounted read-only during verification")
+    source = record.get("source")
+    if not isinstance(source, str):
+        raise PairError("findmnt did not identify the source device")
+    device = source.split("[", 1)[0]
+    if not device.startswith("/dev/") or ("[" in source and
+                                            not source.endswith(f"[{expected_root}]")):
+        raise PairError("mount source is not the selected block-device root")
+    return Path(device)
+
+
+def block_id(path: Path, label: str) -> tuple[int, int]:
+    info = path.stat()
+    if not stat.S_ISBLK(info.st_mode):
+        raise PairError(f"{label} is not a block device: {path}")
+    return os.major(info.st_rdev), os.minor(info.st_rdev)
+
+
+def check_dm_uuid(name: str, value: str, luks_uuid: str) -> None:
+    expected = f"CRYPT-LUKS2-{luks_uuid.replace('-', '')}-{name}"
+    if value != expected:
+        raise PairError("active device-mapper UUID is not the reviewed LUKS2 volume")
+
+
+def check_device_chain(args: argparse.Namespace, mount_source: Path) -> tuple[int, int]:
+    mapper = args.mapper_device
+    luks = args.luks_device
+    if mapper.parent != Path("/dev/mapper") or not re.fullmatch(r"[A-Za-z0-9._+-]+", mapper.name):
+        raise PairError("mapper device must be one direct /dev/mapper/NAME path")
+    if luks.parent != Path("/dev/disk/by-id") or luks.name in (".", ".."):
+        raise PairError("LUKS backing device must use one direct /dev/disk/by-id/ path")
+    mapper_id = block_id(mapper, "root mapper")
+    luks_id = block_id(luks, "LUKS backing device")
+    if block_id(mount_source, "mount source") != mapper_id:
+        raise PairError("root mount is not sourced from the reviewed LUKS mapper")
+    dm = Path(f"/sys/dev/block/{mapper_id[0]}:{mapper_id[1]}")
+    name = (dm / "dm/name").read_text().strip()
+    value = (dm / "dm/uuid").read_text().strip()
+    if name != mapper.name:
+        raise PairError("device-mapper name differs from the reviewed mapper")
+    check_dm_uuid(name, value, args.luks_uuid)
+    slaves = list((dm / "slaves").iterdir())
+    if len(slaves) != 1:
+        raise PairError("LUKS mapper does not have one reviewed backing device")
+    if (slaves[0] / "dev").read_text().strip() != f"{luks_id[0]}:{luks_id[1]}":
+        raise PairError("LUKS mapper is backed by a different physical device")
+    if block_id(Path("/dev/disk/by-uuid") / args.luks_uuid, "LUKS UUID alias") != luks_id:
+        raise PairError("LUKS UUID alias differs from the reviewed backing device")
+    if block_id(Path("/dev/disk/by-uuid") / args.root_uuid, "root UUID alias") != mapper_id:
+        raise PairError("root filesystem UUID alias differs from the reviewed mapper")
+    if args.root_fs == "btrfs":
+        devices = list((Path("/sys/fs/btrfs") / args.root_uuid / "devices").iterdir())
+        if len(devices) != 1 or devices[0].name != mapper.resolve().name:
+            raise PairError("Btrfs root spans an unreviewed or different device")
+    return mapper_id
+
+
+def check_topology(args: argparse.Namespace) -> tuple[dict[str, str], tuple[int, int]]:
+    root = args.root_tree
+    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+        raise PairError("physical root tree must be an absolute, real mountpoint")
+    record = mount_record(root)
+    source = check_mount_record(record, root, args.root_fs, args.root_subvol)
+    return record, check_device_chain(args, source)
+
+
 def check_root(args: argparse.Namespace, release: str) -> bool:
     root = args.root_tree
     if not root.is_dir() or root.is_symlink():
@@ -172,11 +259,20 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
             not UUID.fullmatch(args.luks_uuid) or not UUID.fullmatch(args.root_uuid)):
         raise PairError("release, digest or UUID input is malformed")
     if args.root_fs == "btrfs":
-        if (not args.root_subvol or not SUBVOL.fullmatch(args.root_subvol) or
+        if (not args.root_subvol or
+                (args.root_subvol != "@" and not SUBVOL.fullmatch(args.root_subvol)) or
                 args.root_subvol in ("@home", "@swap", "@snapshots")):
             raise PairError("expected Btrfs root slot is missing or reserved")
     elif args.root_subvol is not None:
         raise PairError("ext4 root must not name a Btrfs subvolume")
+    if args.file_only:
+        if args.mapper_device or args.luks_device:
+            raise PairError("file-only inspection must not claim physical device inputs")
+        topology = None
+    else:
+        if not args.mapper_device or not args.luks_device:
+            raise PairError("physical verification needs both mapper and stable LUKS device paths")
+        topology = check_topology(args)
     export = args.export_dir
     release_data = stable_file(export / "uname", 128)
     if release_data not in (args.release.encode(), (args.release + "\n").encode()):
@@ -198,9 +294,12 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
     if report.get("release") != args.release:
         raise PairError("verified UKI release differs from root release")
     modular = check_root(args, args.release)
+    if topology is not None and check_topology(args) != topology:
+        raise PairError("root mount or LUKS device changed during verification")
     return {"release": args.release, "uki_sha256": report["uki_sha256"],
             "root_uuid": args.root_uuid, "root_subvol": args.root_subvol or "",
-            "modules": "signed" if modular else "disabled"}
+            "modules": "signed" if modular else "disabled",
+            "topology": "mounted-luks2-ro" if topology is not None else "file-only"}
 
 
 def main() -> int:
@@ -211,6 +310,12 @@ def main() -> int:
     parser.add_argument("--db-cert-sha256", required=True, help="SHA-256 of PEM file bytes")
     parser.add_argument("--export-dir", type=Path, required=True)
     parser.add_argument("--root-tree", type=Path, required=True)
+    parser.add_argument("--file-only", action="store_true",
+                        help="explicitly inspect a copied tree without mount or LUKS proof")
+    parser.add_argument("--mapper-device", type=Path,
+                        help="active /dev/mapper/NAME of the mounted target")
+    parser.add_argument("--luks-device", type=Path,
+                        help="stable /dev/disk/by-id/ path to its LUKS2 backing device")
     parser.add_argument("--release", required=True, help="independently reviewed kernel release")
     parser.add_argument("--luks-uuid", required=True)
     parser.add_argument("--root-uuid", required=True)
