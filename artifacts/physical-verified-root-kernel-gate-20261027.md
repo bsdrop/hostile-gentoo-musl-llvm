@@ -37,8 +37,9 @@ LLVM=1`, `olddefconfig` resolved successfully in the disposable clone.
 The resulting
 [`physical-amd-pamd4-hostonly-verity.config`](kernel-configs/physical-amd-pamd4-hostonly-verity.config)
 has SHA-256
-`19d38177b40e64d0a7012c3d46d9f79843f0cb03e98a05e99a2aa50a7cc0ec89`.
-Against the prior resolved host-only file, 20 Kconfig symbols changed:
+`56dce1f48fd7007dd217c2cb2babbd49e779c1caa55f758fc025652e5a3be991`.
+Against the prior resolved host-only file, 21 Kconfig symbols changed,
+including a distinct `LOCALVERSION`:
 `DM_VERITY` and `BTRFS_FS` became `y`, `DM_BUFIO` and Btrfs POSIX ACL support
 resolved to `y`, nine Btrfs dependencies became `y`, and seven optional
 debug/FEC/root-hash-signature choices appeared as `n`. With `--physical-only`,
@@ -62,3 +63,6 @@ sign a physical UKI, install it on a disk, test hardware, or remove the
 two-boot gap for mutable Btrfs slots. A production verified-root profile
 still needs a reviewed physical initrd, signed manifest, installer and
 rollback transaction.
+The [later isolated build](physical-verified-root-kernel-build-20261027.md)
+compiled the distinct-release candidate and verified its public outputs;
+the physical boot and update boundaries remain.

@@ -150,8 +150,11 @@ now has `--verified-root-backing files|partitions` to require these as
 built-ins for a physical candidate; the file-backed layout also requires
 built-in loop and Btrfs store support. A resolved
 [AMD host-only candidate](../artifacts/physical-verified-root-kernel-gate-20261027.md)
-passed that static gate. The current PAMD5B normal kernel has dm-verity
-disabled, and no physical verified-root UKI has been signed or booted.
+passed that static gate, and an
+[isolated build](../artifacts/physical-verified-root-kernel-build-20261027.md)
+produced a matching bzImage and 13 signed modules. The current PAMD5B
+normal kernel has dm-verity disabled, and no physical verified-root UKI has
+been signed or booted.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

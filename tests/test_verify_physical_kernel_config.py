@@ -79,6 +79,10 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
                             MODULE.verified_root_problems(unexpected_fec, "files")))
 
     def test_resolved_physical_host_verity_config_passes_full_static_gate(self):
+        original = MODULE.read_config(HOST_ONLY)
+        candidate = MODULE.read_config(HOST_VERITY)
+        self.assertNotEqual(candidate["CONFIG_LOCALVERSION"],
+                            original["CONFIG_LOCALVERSION"])
         self.config.write_bytes(HOST_VERITY.read_bytes())
         result = self.gate("amd", physical_only=True, verified_root_backing="files")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

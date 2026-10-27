@@ -111,9 +111,12 @@ layout too. It rejects the unreviewed FEC
 and separate kernel root-hash-signature paths. A future dedicated-partition
 layout can use `--verified-root-backing partitions`, which does not require
 the loop driver. The [resolved Gentoo 7.3 candidate](../artifacts/physical-verified-root-kernel-gate-20261027.md)
-passed this static gate. It has not been built or booted as a physical UKI;
-the current physical signing profile still rejects the VM-only verified-root
-trial mode.
+passed this static gate. A later
+[isolated build](../artifacts/physical-verified-root-kernel-build-20261027.md)
+compiled its own bzImage and 13 signed modules, then verified their embedded
+config, signatures and PCI aliases. The candidate has not booted or been
+signed as a physical UKI; the current physical signing profile still rejects
+the VM-only verified-root trial mode.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
 matches that driver. After `modules_install` and `depmod`, run the
