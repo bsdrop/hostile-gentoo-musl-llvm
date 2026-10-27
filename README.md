@@ -88,8 +88,11 @@ no reference to this text, then file that.
   now rejects unreviewed boot hooks before signing. A
   [reflinked A/B follow-up](artifacts/verified-root-ab-reflink-trial-20261027.md)
   booted a changed root with a new signed hash, promoted B, returned to A,
-  and recovered A after a missing-B one-shot failure. This remains a VM
-  trial; the physical update path is unfinished.
+  and recovered A after a missing-B one-shot failure. An
+  [separate file content audit](artifacts/verified-root-content-audit-20261027.md)
+  later compared both complete verified roots and found only the reviewed
+  release marker. This remains a VM trial; the physical update path is
+  unfinished.
 - A physical-host port plan with read-only hardware inventory and separate Intel, AMD, Nouveau,
   and glibc/NVIDIA driver paths. The physical install remains untested
   ([docs/13-physical-host-port.md](docs/13-physical-host-port.md)).
