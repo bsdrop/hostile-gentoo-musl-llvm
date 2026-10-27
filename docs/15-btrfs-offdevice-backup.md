@@ -139,7 +139,8 @@ reproduced both canonical signed bundles from reflinked payload files.
 After publication, a Btrfs read-only subvolume can protect a working copy
 from ordinary writes while keeping unchanged blocks shared with the signed
 bundle on that **same filesystem**. The destination must be a new path under
-an existing Btrfs parent. The helper authenticates the source, uses
+an existing Btrfs parent. The helper compares the source and destination
+filesystem UUIDs before creating the subvolume, authenticates the source, uses
 `cp --reflink=always` for the signed files, verifies the copy, sets
 `ro=true`, checks that a write fails, and verifies the sealed result:
 

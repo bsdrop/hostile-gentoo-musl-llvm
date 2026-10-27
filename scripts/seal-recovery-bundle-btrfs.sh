@@ -41,6 +41,12 @@ parent=$(dirname -- "$destination_abs")
    $(findmnt -no FSTYPE --target "$parent") == btrfs ]] || {
   echo 'Destination needs a separate existing Btrfs parent' >&2; exit 1
 }
+source_fsid=$(findmnt -no UUID --target "$source_abs")
+destination_fsid=$(findmnt -no UUID --target "$parent")
+[[ -n $source_fsid && $source_fsid == "$destination_fsid" ]] || {
+  echo 'Reflink source and destination must be on the same Btrfs filesystem' >&2
+  exit 1
+}
 verify() {
   python3 "$repo/scripts/verify-recovery-bundle.py" "$1" \
     --trusted-key "$trusted_key" --trusted-key-sha256 "$trusted_sha256" \
