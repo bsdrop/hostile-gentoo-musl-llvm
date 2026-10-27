@@ -772,6 +772,11 @@ the ESP genuinely read-only. A separately booted rescue medium has a
 different `BootCurrent` and cannot pass this exact gate; independent rescue
 validation needs a separately reviewed boot-identity policy. The gate does
 not write NVRAM or prove that physical firmware actually followed the entry.
+The [current-gate VM rerun](../artifacts/physical-esp-current-gate-vm-boot-20261027.md)
+then booted a separate clean A/B clone and passed the updated full gate on a
+genuinely read-only vfat ESP. It rejected a temporary `/loader/addons`
+directory and a child tmpfs mount, then passed again after cleanup. Its
+Virtio by-id path was still synthetic and it did not boot physical hardware.
 
 ### Two boot environments before a physical trial
 

@@ -32,8 +32,10 @@ UKI-adjacent companion directory, global addon or credential directory,
 wrong seed size, world-readable seed and symlink. A mount-table test rejects
 a child tmpfs beneath a read-only reviewed filesystem while allowing an
 unrelated similarly named mountpoint. The previous read-only ESP VM pass
-predates these new conditions; a full current production gate still needs a
-clean ESP and real target hardware.
+predates these new conditions. A later
+[clean A/B VM rerun](physical-esp-current-gate-vm-boot-20261027.md) passed the
+current full gate and its two live negative cases; real target hardware still
+needs the same validation.
 
 This check narrows the ESP content accepted **at inspection time**. It cannot
 freeze a raw block device, prevent later firmware writes to the entropy files,
