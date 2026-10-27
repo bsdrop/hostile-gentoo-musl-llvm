@@ -134,6 +134,12 @@ Boot. Its post-pivot guest reported `SecureBoot=1`, `SetupMode=0`, strict
 SELinux `Enforcing`, an ext4 `/dev/mapper/cryptroot` root and no lost audit
 records. It used the VM test key and emulated devices; it is still not a
 motherboard or physical GPU result.
+The later [physical-profile signer/OVMF chain](../artifacts/physical-profile-own-key-nvme-boot-20261027.md)
+used a **separate disposable** PK/KEK/db hierarchy. OVMF rejected the old
+VM-db-signed UKI, then booted the physical-profile-signed UKI from NVMe.
+The guest's read-only firmware gate matched all three enrolled certificates
+and reported Secure Boot active, strict SELinux Enforcing and the LUKS ext4
+root. The keys and devices were still a VM trial, not motherboard enrollment.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
 matches that driver. After `modules_install` and `depmod`, run the
