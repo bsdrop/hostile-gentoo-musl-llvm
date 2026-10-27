@@ -98,6 +98,30 @@ promotion still needs the strict separate ESP inventory and offline
 candidate checks. The EFI variables and ESP bytes are observed after boot,
 so this gate alone does not attest the precise UKI bytes executed earlier.
 
+The [independent gate-media trial](../artifacts/physical-verity-independent-gate-media-20261027.md)
+removed `/gate` from a new ESP clone. The guest checked a read-only ISO's
+*entire* block-device SHA-256 against a digest supplied from the host before
+mounting the ISO and running the same gate. A changed byte in a replacement
+ISO failed that preflight. Build an ISO containing only the reviewed public
+bundle with `xorriso -as mkisofs -r -J -iso-level 3`; `-r` matters because
+the manifest reader requires root ownership, while `-R` preserves the
+builder's UID. The basic manual preflight from the already verified root is:
+
+```sh
+set -euo pipefail
+[[ $INDEPENDENT_ISO_SHA256 =~ ^[0-9a-f]{64}$ ]]
+[[ $(blockdev --getro /dev/sr0) == 1 ]]
+[[ $(sha256sum /dev/sr0 | cut -d' ' -f1) == "$INDEPENDENT_ISO_SHA256" ]]
+mkdir -m 700 /run/physical-gate
+mount -t iso9660 -o ro,nosuid,nodev,noexec /dev/sr0 /run/physical-gate
+(cd /run/physical-gate && sha256sum -c --status SHA256SUMS)
+```
+
+The independent digest must come from an off-media release record, never
+from the ISO being checked. This trial did not install an automated trusted
+preflight into the sealed root, stop a privileged host from swapping the
+medium later, supply a separate signed A slot or complete physical rollback.
+
 The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
 the real host tools. The intact candidate passes; a changed data block, a
 changed tree byte, and an incorrect independently supplied manifest digest

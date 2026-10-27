@@ -117,6 +117,10 @@ no reference to this text, then file that.
   and PCI aliases. A [separate zstd-enabled release](artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
   passed the current host's 14-file compressed AMD firmware gate. Neither
   candidate has booted on physical hardware.
+  A [separate-media verified-root gate trial](artifacts/physical-verity-independent-gate-media-20261027.md)
+  checked an own-key service boot from a read-only ISO after an independent
+  whole-media hash check; an altered ISO was rejected before execution. It
+  remains a VM-only manual bootstrap with no physical A/B recovery.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](docs/07-exceptions.md).

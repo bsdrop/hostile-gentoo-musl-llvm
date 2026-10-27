@@ -940,6 +940,12 @@ geometry and the exact pinned B UKI digest against an exclusively read-only
 ESP mount. The test-only gate bundle still lives on a mutable ESP, and the
 postboot comparison is not a cryptographic measurement of the bytes loaded
 earlier by firmware.
+A [separate-media trial](../artifacts/physical-verity-independent-gate-media-20261027.md)
+removed `/gate` from a new ESP clone and ran the same pinned checker from a
+read-only ISO only after comparing its complete digest with a value held on
+the host. A changed ISO byte was rejected before execution. This remains a
+manual VM bootstrap with a single B slot; a production root must carry a
+trusted preflight or use an independently authenticated recovery environment.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)
