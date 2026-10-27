@@ -239,6 +239,9 @@ The [publisher](scripts/publish-recovery-bundle.py) now seals a private
 payload-only directory and verifies its signature and contents before use;
 the [root/home trial](artifacts/btrfs-keyed-bundle-publication-20261027.md)
 reproduced both earlier signed bundles byte for byte from reflinked payloads.
+The [read-only Btrfs copies](artifacts/btrfs-keyed-readonly-bundles-20261027.md)
+also rejected ordinary writes and passed the paired signature check; they
+still share the same physical backup disk.
 A [signed rescue UKI trial](artifacts/btrfs-signed-rescue-20261026.md) then
 unlocked the reflinked LUKS root, inspected it read-only, and received the
 authenticated stream on a separate Btrfs test disk. Its maintenance shell

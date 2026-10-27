@@ -134,6 +134,33 @@ disk and signer are physically separate; review their actual devices.
 The [keyed root/home publication trial](../artifacts/btrfs-keyed-bundle-publication-20261027.md)
 reproduced both canonical signed bundles from reflinked payload files.
 
+## Seal a same-disk working copy
+
+After publication, a Btrfs read-only subvolume can protect a working copy
+from ordinary writes while keeping unchanged blocks shared with the signed
+bundle on that **same filesystem**. The destination must be a new path under
+an existing Btrfs parent. The helper authenticates the source, uses
+`cp --reflink=always` for the signed files, verifies the copy, sets
+`ro=true`, checks that a write fails, and verifies the sealed result:
+
+```sh
+taskset -c 4,5 nice -n 10 scripts/seal-recovery-bundle-btrfs.sh \
+  --source "$BUNDLE_DIR" --destination "$SEALED_DIR" \
+  --profile "$TRUSTED_PROFILE"
+```
+
+If a new destination subvolume was created but remains empty after an
+interruption, inspect it and use `--resume-empty`. The helper clears partial
+file copies when possible; some Btrfs mounts require privilege to delete
+the subvolume itself. Run the paired verifier on sealed root and home
+directories before restore. The
+[root/home sealing trial](../artifacts/btrfs-keyed-readonly-bundles-20261027.md)
+verified `ro=true`, an `EROFS` write refusal and both signed generations.
+Reflinks here add no device-loss redundancy. The subvolume owner or a
+privileged host can change the read-only property, so signatures remain
+the authenticity check. Do not substitute the earlier failed large-file
+fs-verity experiment for this verified read-only Btrfs path.
+
 ## Authenticate the recovery bundle
 
 The October 2026 trial bundle also has `SHA256SUMS.ed25519`, a detached
