@@ -91,7 +91,9 @@ no reference to this text, then file that.
   and recovered A after a missing-B one-shot failure. An
   [separate file content audit](artifacts/verified-root-content-audit-20261027.md)
   later compared both complete verified roots and found only the reviewed
-  release marker. This remains a VM trial; the physical update path is
+  release marker. A [VM recovery supervisor](artifacts/verified-root-automatic-fallback-20261027.md)
+  reset a failed one-shot B boot once and recovered A; a healthy B boot
+  needed no reset. This remains a VM trial; the physical update path is
   unfinished.
 - A physical-host port plan with read-only hardware inventory and separate Intel, AMD, Nouveau,
   and glibc/NVIDIA driver paths. The physical install remains untested

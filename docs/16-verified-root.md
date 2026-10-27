@@ -46,7 +46,10 @@ read-only verified root; B passed a one-shot boot, promotion and ordinary
 reboot, then A booted again after rollback. When the B subvolume was
 temporarily unavailable, its one-shot boot failed before pivot and a manual
 reset returned to default A. This tests a candidate generation and firmware
-selection together; an automatic watchdog and production update mechanism
+selection together. A later [VM supervisor trial](../artifacts/verified-root-automatic-fallback-20261027.md)
+automatically reset a missing-B one-shot boot exactly once and confirmed A's
+original dm-verity hash, while a healthy B trial required no reset. This is
+a host-side QMP harness; a physical watchdog and production update mechanism
 still need work.
 The [content-audit follow-up](../artifacts/verified-root-content-audit-20261027.md)
 mounted A and B through separate read-only dm-verity mappings for byte and
