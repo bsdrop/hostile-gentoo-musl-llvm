@@ -681,6 +681,31 @@ physical boot.
 The [release-pair trial](../artifacts/release-pair-gate-20261027.md) used a
 disposable signed UKI, 11 actual Gentoo modules and a read-only inspection of
 the present host's mount topology; no running VM was changed.
+After copying both reviewed UKIs to the **real target ESP**, remount that ESP
+read-only with restrictive FAT file masks and check that its mounted partition,
+GPT EFI System Partition type, UEFI A/B entries and file hashes all agree.
+Supply pins from a record outside the ESP and candidate root:
+
+```sh
+python3 scripts/verify-physical-esp-slot.py \
+  --esp "$ESP" --esp-device "$STABLE_ESP_PARTITION_BY_ID" \
+  --esp-partuuid "$REVIEWED_ESP_PARTUUID" \
+  --known-slot A --known-boot-id "$KNOWN_BOOT_ID" \
+  --candidate-boot-id "$CANDIDATE_BOOT_ID" \
+  --known-sha256 "$REVIEWED_A_UKI_SHA256" \
+  --candidate-sha256 "$REVIEWED_B_UKI_SHA256"
+```
+
+Run this after the physical Secure Boot variable gate, the postcopy signed UKI
+gate and the release-pair gate, and before writing a one-shot `BootNext`. The
+known boot entry must be current and first in `BootOrder`; both active entries
+must point to their own UKI on the reviewed ESP; no `BootNext` may already be
+pending. The fallback path `EFI/BOOT/BOOTX64.EFI` must equal the known UKI.
+The ESP must be vfat, mounted read-only at the exact supplied mountpoint, and
+use a mask that makes UKIs root-only. A `rw` ESP or a different device fails.
+The [ESP/UEFI gate trial](../artifacts/physical-esp-boot-entry-gate-20261027.md)
+covers synthetic state and the present host's expected refusal. This gate
+does not write NVRAM or prove that firmware actually followed the entry.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain
