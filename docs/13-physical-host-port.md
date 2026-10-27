@@ -673,14 +673,23 @@ certificate pin. The physical gate requires `--root-tree` to be an exact
 the mount source against the supplied `/dev/mapper/NAME`, the mapper's LUKS2
 UUID and sole underlying `/dev/disk/by-id/` device through device-mapper sysfs,
 and both filesystem UUID aliases. It rereads this topology after scanning the
-files. For a copied test tree, `--file-only` skips all mount/device proof and
-labels its result accordingly. A different writable mount of the same Btrfs
+files, and rejects nested mounts below the selected root. It accepts only
+Gentoo's exact merged-`/usr` links for `/lib` and `/etc/os-release` within the
+reviewed paths. Under enforcing SELinux, the module verifier can give its
+private snapshot the standard `modules_object_t` label if `modinfo` initially
+cannot read it; it still checks the module bytes and PKCS#7 signatures. For a
+copied test tree, `--file-only` skips all mount/device proof and labels its
+result accordingly. A different writable mount of the same Btrfs
 filesystem, a privileged local adversary, or later changes can still mutate
 the candidate; the check does not make root userspace immutable or prove a
 physical boot.
 The [release-pair trial](../artifacts/release-pair-gate-20261027.md) used a
 disposable signed UKI, 11 actual Gentoo modules and a read-only inspection of
-the present host's mount topology; no running VM was changed.
+the present host's mount topology. A later full pass used the running Gentoo
+VM's real own-key UKI, LUKS2/Btrfs root and 13 signed modules from a private
+read-only bind mount, with a synthetic by-id name for its Virtio disk. The
+running root remained writable elsewhere, so this does not replace an
+offline hardware trial.
 After copying both reviewed UKIs to the **real target ESP**, remount that ESP
 read-only with restrictive FAT file masks and check that its mounted partition,
 GPT EFI System Partition type, UEFI A/B entries and file hashes all agree.

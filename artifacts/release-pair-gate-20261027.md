@@ -35,6 +35,13 @@ plus stable `/dev/disk/by-id/` backing path. It checks mount source, filesystem
 and Btrfs `FSROOT`, the active device-mapper LUKS2 UUID, exactly one slave,
 and the root/LUKS UUID aliases. It compares the topology again after scanning.
 Only `--file-only` permits a copied directory without those claims.
+The production topology check also refuses nested mounts below the target.
+It permits the exact Gentoo merged-`/usr` links `/lib -> usr/lib` and
+`/etc/os-release -> ../usr/lib/os-release` while rejecting other links in
+reviewed paths. The module verifier was updated for strict SELinux: when
+`modinfo` cannot read its private `user_tmp_t` snapshot, it labels only that
+0700 temporary directory and 0600 module copy as `modules_object_t` and
+retries. The PKCS#7 signature and complete module inventory checks still run.
 
 On the present host, a read-only observation of the *running host's* Btrfs
 root confirmed that mountinfo, the active LUKS2 mapper, its single NVMe
@@ -47,3 +54,53 @@ The mount lookup uses the exact mountpoint mode described by
 [`findmnt(8)`](https://man7.org/linux/man-pages/man8/findmnt.8.html); the
 device-mapper name and UUID are kernel-visible identifiers documented in the
 [device-mapper interface](https://docs.kernel.org/admin-guide/device-mapper/dm-uevent.html).
+
+## Running Gentoo VM trial
+
+The running encrypted Btrfs Gentoo VM on host PID 3459779 supplied its real
+PAMD5B A UKI, `@` root, LUKS2 mapper and 13 signed modules. The independently
+retained export, db certificate and module path list were copied as **public
+verification inputs** to the guest's `/run` tmpfs. SHA-256 pins were
+`f6a7a709753e0b904920b04864b5eb4d7cb01aed5b65ab60eeff99e13f335646`
+for the A UKI, `41ebc2a6b853f447ed53db2e8e47187ba6d013524443a92ca0812f306fe1b24e`
+for the db PEM file, and
+`cc10e31d3616550bdb2f1027769705773f57ba8920e2d359759216d215306725`
+for the PAMD5B module build certificate. The installed kernel and config
+matched export SHA-256
+`03d3820a6b3924976dcf8ca54fad2864bf3c48917c6bdb130648874b7910fcaa`
+and `2d6d65098de8e51ab20d7abb171bd8d2c507857664469b78597c6be1467e123a`.
+
+Two real Gentoo integration issues appeared before the full pass. The first
+version rejected the normal merged-`/usr` links as unsafe. After allowing
+their exact in-root targets, the module verifier's `modinfo` call failed on
+its private `/tmp` snapshot under enforcing SELinux. The snapshot's type
+was `user_tmp_t`; the installed `.ko` used `modules_object_t`. A narrowly
+scoped relabel of the private snapshot allowed `modinfo` to read it, and the
+full root content and 13-module signature/index gate passed. The guest
+installed `app-crypt/sbsigntools-0.9.5` and its needed Gentoo dependencies
+to run the complete signed UKI gate. Its Portage `FEATURES=test` setting
+initially ran Tcl tests that were denied local sockets by strict SELinux; the
+trial package installation completed with `FEATURES=-test`, `-j2`, one emerge
+job and the QEMU process pinned to host CPUs 4–5.
+
+For the topology gate, a short-lived private mount namespace contained a
+read-only **bind mount** of the real `@` root at a separate exact mountpoint.
+The Virtio disk lacks a udev `/dev/disk/by-id/` alias, so a labeled tmpfs in
+that namespace held one synthetic alias to its real `/dev/vda2` LUKS backing
+partition. The checker inspected the actual kernel mount source, mapper LUKS2
+UUID and sole slave, root and LUKS UUID aliases, and the Btrfs device list.
+It completed the signed PE/UKI, root file, 13-module and topology checks:
+
+```json
+{"modules":"signed","release":"7.3.0-gentoo-u20261026PAMD5B-strict","root_subvol":"@","root_uuid":"e178575b-afd7-426d-bb56-c2e91ff4d52e","topology":"mounted-luks2-ro","uki_sha256":"f6a7a709753e0b904920b04864b5eb4d7cb01aed5b65ab60eeff99e13f335646"}
+```
+
+A separate namespace test bind-mounted a tmpfs directory underneath the
+read-only target root. The new submount gate rejected it before file scanning;
+the nested mount disappeared when that namespace exited.
+
+The original running root remained writable through `/`; the read-only bind
+mount and synthetic alias existed only for this trial. Thus the result proves
+the full production-mode **code path on a real Gentoo VM** but does not prove
+offline immutability or a physical by-id path. A separate offline target
+root on actual hardware still needs the same checks before booting it.

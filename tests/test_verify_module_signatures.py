@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,24 @@ RELEASE = "7.3.0-gentoo-strict"
 
 
 class InstalledModuleInventoryTests(unittest.TestCase):
+    def test_enforcing_selinux_relabels_private_snapshot_only_after_modinfo_denial(self):
+        denied = subprocess.CompletedProcess([], 1, "", "Permission denied")
+        relabeled = subprocess.CompletedProcess([], 0, "", "")
+        accepted = subprocess.CompletedProcess([], 0, RELEASE + " SMP\n", "")
+        with patch.object(MODULE, "selinux_enforcing", return_value=True), \
+                patch.object(MODULE.subprocess, "run",
+                             side_effect=[denied, relabeled, accepted]) as runner:
+            result = MODULE.module_vermagic(Path("/tmp/private/module.ko"),
+                                            Path("/tmp/private"))
+        self.assertEqual(result.stdout, accepted.stdout)
+        self.assertEqual([call.args[0][0] for call in runner.call_args_list],
+                         ["modinfo", "chcon", "modinfo"])
+        with patch.object(MODULE, "selinux_enforcing", return_value=False), \
+                patch.object(MODULE.subprocess, "run", return_value=denied) as runner:
+            self.assertEqual(MODULE.module_vermagic(Path("/tmp/private/module.ko"),
+                                                    Path("/tmp/private")).returncode, 1)
+        runner.assert_called_once()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

@@ -5,6 +5,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,43 @@ LUKS_UUID = "506514ef-8692-449b-9ee6-6d6114f2160e"
 
 
 class RootReleaseTests(unittest.TestCase):
+    def test_production_mount_rejects_nested_filesystem_overlays(self):
+        root = Path("/mnt/target")
+        with patch.object(MODULE, "run", return_value=(
+                '{"filesystems":[{"target":"/mnt/target"}]}')):
+            MODULE.check_no_submounts(root)
+        with patch.object(MODULE, "run", return_value=(
+                '{"filesystems":[{"target":"/mnt/target",'
+                '"children":[{"target":"/mnt/target/usr"}]}]}')):
+            with self.assertRaisesRegex(MODULE.PairError, "nested mounts"):
+                MODULE.check_no_submounts(root)
+
+    def test_standard_merged_usr_links_are_exact_and_stay_in_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "usr/lib/modules").mkdir(parents=True)
+            (root / "etc").mkdir()
+            (root / "lib").symlink_to("usr/lib")
+            (root / "etc/os-release").symlink_to("../usr/lib/os-release")
+            self.assertEqual(MODULE.root_path(root, "lib/modules"),
+                             root / "usr/lib/modules")
+            self.assertEqual(MODULE.root_path(root, "etc/os-release"),
+                             root / "usr/lib/os-release")
+            (root / "lib").unlink()
+            (root / "lib").symlink_to("../outside")
+            with self.assertRaisesRegex(MODULE.PairError, "unexpected merged"):
+                MODULE.root_path(root, "lib/modules")
+            (root / "lib").unlink()
+            (root / "lib").symlink_to("usr/lib")
+            (root / "usr/lib/modules").rmdir()
+            (root / "usr/lib/modules").symlink_to("../../etc")
+            with self.assertRaisesRegex(MODULE.PairError, "linked root path"):
+                MODULE.root_path(root, "lib/modules")
+            (root / "etc/os-release").unlink()
+            (root / "etc/os-release").symlink_to("/etc/passwd")
+            with self.assertRaisesRegex(MODULE.PairError, "unexpected os-release"):
+                MODULE.root_path(root, "etc/os-release")
+
     def test_mount_must_select_exact_read_only_slot(self):
         record = {"target": "/mnt/target", "source": "/dev/mapper/gentoo-target[/@B]",
                   "fstype": "btrfs", "fsroot": "/@B", "options": "ro,noatime,subvol=/@B"}
@@ -100,6 +138,13 @@ class RootReleaseTests(unittest.TestCase):
                                       module_path_allowlist=None, build_cert_sha256=None,
                                       external_allowlist=None, external_certificate=None,
                                       external_cert_sha256=None)
+            self.assertFalse(MODULE.check_root(args, RELEASE))
+            (root / "usr/lib").mkdir(parents=True)
+            (root / "lib/modules").rename(root / "usr/lib/modules")
+            (root / "lib").rmdir()
+            (root / "lib").symlink_to("usr/lib")
+            (root / "etc/os-release").rename(root / "usr/lib/os-release")
+            (root / "etc/os-release").symlink_to("../usr/lib/os-release")
             self.assertFalse(MODULE.check_root(args, RELEASE))
             (root / "lib/modules" / RELEASE / "stray.ko.gz").write_bytes(b"module")
             with self.assertRaisesRegex(MODULE.PairError, "loadable module"):

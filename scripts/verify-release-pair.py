@@ -27,8 +27,30 @@ class PairError(Exception):
 
 
 def root_path(root: Path, relative: str) -> Path:
-    path = root
-    for component in Path(relative).parts:
+    if Path(relative).is_absolute() or ".." in Path(relative).parts:
+        raise PairError("root path must stay relative to the selected tree")
+    # A merged-/usr Gentoo root uses these two fixed, in-root links. Resolve
+    # only their exact targets; arbitrary symlinks in reviewed paths still fail.
+    if relative.startswith("lib/") and (root / "lib").is_symlink():
+        if os.readlink(root / "lib") != "usr/lib":
+            raise PairError("unexpected merged-/usr lib link")
+        for component in (root / "usr", root / "usr/lib"):
+            if component.is_symlink():
+                raise PairError(f"linked merged-/usr target: {component}")
+        path = root / "usr/lib"
+        components = Path(relative).parts[1:]
+    elif relative == "etc/os-release" and (root / "etc/os-release").is_symlink():
+        if os.readlink(root / "etc/os-release") != "../usr/lib/os-release":
+            raise PairError("unexpected os-release link")
+        for component in (root / "etc", root / "usr", root / "usr/lib",
+                          root / "usr/lib/os-release"):
+            if component.is_symlink():
+                raise PairError(f"linked os-release target: {component}")
+        return root / "usr/lib/os-release"
+    else:
+        path = root
+        components = Path(relative).parts
+    for component in components:
         path = path / component
         if path.is_symlink():
             raise PairError(f"linked root path: {path}")
@@ -123,6 +145,20 @@ def mount_record(root: Path) -> dict[str, str]:
     return records[0]
 
 
+def check_no_submounts(root: Path) -> None:
+    output = run(["findmnt", "--json", "--mountpoint", str(root),
+                  "--submounts", "--output", "TARGET"],
+                 "target root submount lookup")
+    try:
+        records = json.loads(output)["filesystems"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise PairError("findmnt returned malformed submount JSON") from error
+    if (not isinstance(records, list) or len(records) != 1 or
+            not isinstance(records[0], dict) or records[0].get("target") != str(root) or
+            "children" in records[0]):
+        raise PairError("target root contains nested mounts or an ambiguous mount tree")
+
+
 def check_mount_record(record: dict[str, str], root: Path, root_fs: str,
                        root_subvol: str | None, *, require_ro: bool = True) -> Path:
     expected_root = "/" if root_fs == "ext4" else f"/{root_subvol}"
@@ -193,6 +229,7 @@ def check_topology(args: argparse.Namespace) -> tuple[dict[str, str], tuple[int,
     if not root.is_absolute() or root.is_symlink() or not root.is_dir():
         raise PairError("physical root tree must be an absolute, real mountpoint")
     record = mount_record(root)
+    check_no_submounts(root)
     source = check_mount_record(record, root, args.root_fs, args.root_subvol)
     return record, check_device_chain(args, source)
 

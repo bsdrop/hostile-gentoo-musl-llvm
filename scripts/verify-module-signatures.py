@@ -92,6 +92,27 @@ def verify_pin(data: bytes, expected: str, description: str) -> None:
         raise ValueError(f"{description} differs from its independent SHA-256 pin")
 
 
+def selinux_enforcing() -> bool:
+    enforce = Path("/sys/fs/selinux/enforce")
+    return enforce.exists() and enforce.read_text().strip() == "1"
+
+
+def module_vermagic(snapshot: Path, work: Path) -> subprocess.CompletedProcess[str]:
+    command = ["modinfo", "-F", "vermagic", str(snapshot)]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    # Under strict SELinux, modinfo can read installed modules_object_t files
+    # but cannot read a private user_tmp_t snapshot. Keep the snapshot and its
+    # 0700 directory private while granting only this existing module type.
+    if result.returncode and selinux_enforcing():
+        relabel = subprocess.run(["chcon", "--type=modules_object_t", str(work),
+                                  str(snapshot)], capture_output=True, text=True, check=False)
+        if relabel.returncode:
+            raise ValueError(f"cannot label private module snapshot for modinfo: "
+                             f"{relabel.stderr.strip()[-300:]}")
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+    return result
+
+
 def parse_dep_index(data: bytes, actual: set[str]) -> dict[str, list[str]]:
     try:
         source = data.decode("ascii")
@@ -269,10 +290,7 @@ def main() -> int:
             data = read_stable(module, MAX_MODULE, f"module {module}")
             module_snapshot.write_bytes(data)
             module_snapshot.chmod(0o600)
-            metadata = subprocess.run(
-                ["modinfo", "-F", "vermagic", str(module_snapshot)],
-                capture_output=True, text=True, check=False,
-            )
+            metadata = module_vermagic(module_snapshot, work)
             if metadata.returncode or not metadata.stdout.split() or metadata.stdout.split()[0] != args.release:
                 raise ValueError(f"module does not target {args.release}: {module}")
             vermagic = metadata.stdout.strip()
