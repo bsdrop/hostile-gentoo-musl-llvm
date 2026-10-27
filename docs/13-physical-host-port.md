@@ -704,8 +704,11 @@ pending. The fallback path `EFI/BOOT/BOOTX64.EFI` must equal the known UKI.
 The ESP must be vfat, mounted read-only at the exact supplied mountpoint, and
 use a mask that makes UKIs root-only. A `rw` ESP or a different device fails.
 The [ESP/UEFI gate trial](../artifacts/physical-esp-boot-entry-gate-20261027.md)
-covers synthetic state and the present host's expected refusal. This gate
-does not write NVRAM or prove that firmware actually followed the entry.
+covers synthetic state, the present host's expected refusal, and a positive
+run against the running Gentoo VM's real ESP and OVMF A/B entries. That VM
+needed a namespace-local synthetic by-id alias because its Virtio disk has no
+one. The gate does not write NVRAM or prove that physical firmware actually
+followed the entry.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

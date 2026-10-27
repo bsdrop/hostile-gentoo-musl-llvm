@@ -18,7 +18,45 @@ Mocked mount tests rejected `rw`, non-vfat and a different mounted block
 partition. The real host's present `/boot` was observed as vfat on
 `/dev/nvme0n1p1` with the expected GPT ESP type, but is mounted `rw` and has a
 single Limine boot entry. The physical gate must refuse it; this is not an
-own-key Gentoo A/B boot. No ESP, NVRAM or VM was changed.
+own-key Gentoo A/B boot. That host-negative run changed no ESP, NVRAM or VM.
+
+## Running Gentoo/OVMF trial
+
+The running Btrfs/LUKS Gentoo VM (`qemu-run/btrfs-luks-trial-20261026/secure`,
+host PID 3459779) provided a real vfat ESP, OVMF `efibootmgr -v` state,
+and two own-key signed A/B UKIs. The guest was in enforcing SELinux, with
+`BootCurrent=0007`, `BootOrder` beginning `0007,0008`, and no `BootNext`.
+The ESP's GPT PARTUUID was
+`dd909d0d-27e8-40cf-ab97-f13e107b40f0`; A, B, and fallback SHA-256 were
+`f6a7a709753e0b904920b04864b5eb4d7cb01aed5b65ab60eeff99e13f335646`,
+`43b83fd947ae326914841d251fdedfb87f1d7e02efcccc70a573e8edb081fc3e`,
+and the A digest, respectively. The `Boot0007` and `Boot0008` device paths
+both identified that partition and their respective UKIs.
+
+The running guest mounts `/boot` writable, and its Virtio disk has no udev
+`/dev/disk/by-id/` link. To exercise the **physical-mode verifier without
+changing the running VM**, the trial used `unshare -m --propagation unchanged`,
+a separate read-only bind mount of `/boot` at a temporary exact mountpoint,
+and a tmpfs over `/dev/disk/by-id/` containing a single test symlink to
+`/dev/vda1`. The tmpfs directory and symlink needed a `device_t` SELinux
+label for `lsblk` to inspect them under enforcing policy. These mounts and
+the synthetic alias existed only in the short-lived mount namespace. The
+verifier received its Python source over pinned SSH standard input and
+reported:
+
+```text
+ESP/boot-entry gate passed: pinned A/B UKIs, read-only GPT ESP, and UEFI entries agree
+```
+
+The same procedure with a deliberately wrong candidate SHA-256 failed on
+the ESP's `B.efi` copy. A stacked read-only bind on `/boot` itself had
+previously failed the exact single-mount check; a new mountpoint was needed.
+After the checks, the VM's `/boot` remained `rw`, the test alias and mountpoint
+were absent, `BootCurrent`/`BootOrder` were unchanged, and all five existing
+VM processes remained live. The QEMU process was already pinned to host CPUs
+4–5. This is a **real VM ESP and UEFI positive run**, with one synthetic
+device-name alias. It does not establish a physical firmware boot or validate
+a genuine hardware `/dev/disk/by-id/` path.
 
 The gate limits a common split identity: a correctly signed UKI can be copied
 to one ESP while firmware boots a similarly named file from another. It still
