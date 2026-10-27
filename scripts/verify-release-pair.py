@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Bind a reviewed signed UKI to one complete on-disk Gentoo root release.
+
+This is a read-only file-content gate. The caller must separately prove that
+--root-tree is the intended unlocked LUKS filesystem and Btrfs root slot.
+"""
+
+import argparse
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent.parent
+RELEASE = re.compile(r"[A-Za-z0-9._+-]+-strict\Z")
+UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+SUBVOL = re.compile(r"@[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+
+
+class PairError(Exception):
+    """The signed UKI and target root do not form one reviewed release."""
+
+
+def root_path(root: Path, relative: str) -> Path:
+    path = root
+    for component in Path(relative).parts:
+        path = path / component
+        if path.is_symlink():
+            raise PairError(f"linked root path: {path}")
+    return path
+
+
+def stable_file(path: Path, limit: int) -> bytes:
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= limit:
+            raise PairError(f"{path}: expected a nonempty regular file <= {limit} bytes")
+        chunks = []
+        length = 0
+        while block := os.read(fd, 1024 * 1024):
+            length += len(block)
+            if length > limit:
+                raise PairError(f"{path}: exceeds size limit")
+            chunks.append(block)
+        after = os.fstat(fd)
+        identity = lambda info: (info.st_dev, info.st_ino, info.st_size,
+                                 info.st_mtime_ns, info.st_ctime_ns)
+        if identity(before) != identity(after) or length != before.st_size:
+            raise PairError(f"{path}: changed during inspection")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def check_fstab(data: bytes, root_uuid: str, root_fs: str,
+                root_subvol: str | None) -> None:
+    try:
+        lines = data.decode("utf-8").splitlines()
+    except UnicodeDecodeError as error:
+        raise PairError("root fstab is not UTF-8") from error
+    entries = [line.split() for line in lines
+               if line.strip() and not line.lstrip().startswith("#")]
+    roots = [fields for fields in entries if len(fields) >= 2 and fields[1] == "/"]
+    if len(roots) != 1 or len(roots[0]) != 6:
+        raise PairError("root fstab needs exactly one six-field / entry")
+    source, _, filesystem, raw_options, _, _ = roots[0]
+    if source != f"UUID={root_uuid}" or filesystem != root_fs:
+        raise PairError("root fstab UUID or filesystem differs from signed UKI")
+    options = raw_options.split(",")
+    if any(not option for option in options) or len(options) != len(set(options)):
+        raise PairError("root fstab has empty or duplicate mount options")
+    if root_fs == "btrfs":
+        selected = [option for option in options if option.startswith("subvol=")]
+        if selected != [f"subvol={root_subvol}"] or any(
+                option.startswith("subvolid=") for option in options):
+            raise PairError("root fstab subvolume differs from signed UKI")
+    elif any(option.startswith(("subvol=", "subvolid=")) for option in options):
+        raise PairError("ext4 root fstab contains a Btrfs subvolume option")
+
+
+def check_selinux(data: bytes) -> None:
+    try:
+        lines = data.decode("utf-8").splitlines()
+    except UnicodeDecodeError as error:
+        raise PairError("SELinux config is not UTF-8") from error
+    settings = {}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, separator, value = stripped.partition("=")
+        if key in ("SELINUX", "SELINUXTYPE"):
+            if not separator or key in settings:
+                raise PairError(f"duplicate or malformed {key} setting")
+            settings[key] = value.strip()
+    if settings != {"SELINUX": "enforcing", "SELINUXTYPE": "strict"}:
+        raise PairError("target root does not select enforcing strict SELinux")
+
+
+def run(command: list[str], label: str) -> str:
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise PairError(f"{label} failed: {(result.stderr or result.stdout).strip()[-500:]}")
+    return result.stdout.strip()
+
+
+def check_root(args: argparse.Namespace, release: str) -> bool:
+    root = args.root_tree
+    if not root.is_dir() or root.is_symlink():
+        raise PairError("root tree must be a real directory")
+    export = args.export_dir
+    if not export.is_dir() or export.is_symlink():
+        raise PairError("UKI export must be a real directory")
+    check_fstab(stable_file(root_path(root, "etc/fstab"), 64 * 1024),
+                args.root_uuid, args.root_fs, args.root_subvol)
+    check_selinux(stable_file(root_path(root, "etc/selinux/config"), 16 * 1024))
+    pairs = ((f"root/secure-boot/vmlinuz-{release}", "kernel", 64 * 1024 * 1024),
+             (f"root/secure-boot/config-{release}", "kernel.config", 2 * 1024 * 1024),
+             ("etc/os-release", "os-release", 16 * 1024))
+    for in_root, exported, limit in pairs:
+        if stable_file(root_path(root, in_root), limit) != stable_file(export / exported, limit):
+            raise PairError(f"target root {in_root} differs from signed UKI export")
+    release_dir = root_path(root, f"lib/modules/{release}")
+    if not release_dir.is_dir():
+        raise PairError("target root lacks the signed UKI's module release")
+    config = stable_file(export / "kernel.config", 2 * 1024 * 1024)
+    config_lines = set(config.splitlines())
+    if (b"CONFIG_MODULES=y" in config_lines and
+            b"# CONFIG_MODULES is not set" in config_lines):
+        raise PairError("kernel config contains conflicting module modes")
+    if b"CONFIG_MODULES=y" in config_lines:
+        for required in (b"CONFIG_MODULE_SIG=y", b"CONFIG_MODULE_SIG_ALL=y",
+                         b"CONFIG_MODULE_SIG_FORCE=y", b"CONFIG_MODULE_SIG_SHA256=y"):
+            if required not in config_lines:
+                raise PairError(f"kernel permits unsigned module extension: {required.decode()}")
+        if not args.module_path_allowlist or not args.build_cert_sha256:
+            raise PairError("modular release needs exact module paths and independent build cert pin")
+        certificate = root_path(root, f"lib/modules/{release}/gentooshit-build.x509")
+        command = [sys.executable, str(ROOT / "scripts/verify-module-signatures.py"),
+                   release, str(certificate), "--root", str(root),
+                   "--allowlist", str(args.module_path_allowlist),
+                   "--build-cert-sha256", args.build_cert_sha256]
+        if args.external_allowlist or args.external_certificate or args.external_cert_sha256:
+            if not (args.external_allowlist and args.external_certificate and
+                    args.external_cert_sha256):
+                raise PairError("external module signer needs both path list and certificate pin")
+            command.extend(("--external-allowlist", str(args.external_allowlist),
+                            "--external-certificate", str(args.external_certificate),
+                            "--external-cert-sha256", args.external_cert_sha256))
+        run(command, "whole-release module signature/index gate")
+        return True
+    if b"# CONFIG_MODULES is not set" not in config_lines:
+        raise PairError("kernel module mode is ambiguous")
+    if any((args.module_path_allowlist, args.build_cert_sha256, args.external_allowlist,
+            args.external_certificate, args.external_cert_sha256)):
+        raise PairError("module-free release must not supply a module signer or allowlist")
+    if any(path.is_symlink() or re.search(r"\.ko(?:\.|$)", path.name)
+           for path in release_dir.rglob("*")):
+        raise PairError("module-free release contains a linked or loadable module")
+    return False
+
+
+def verify(args: argparse.Namespace) -> dict[str, str]:
+    if (not RELEASE.fullmatch(args.release) or not SHA256.fullmatch(args.uki_sha256)
+            or not SHA256.fullmatch(args.db_cert_sha256) or
+            not UUID.fullmatch(args.luks_uuid) or not UUID.fullmatch(args.root_uuid)):
+        raise PairError("release, digest or UUID input is malformed")
+    if args.root_fs == "btrfs":
+        if (not args.root_subvol or not SUBVOL.fullmatch(args.root_subvol) or
+                args.root_subvol in ("@home", "@swap", "@snapshots")):
+            raise PairError("expected Btrfs root slot is missing or reserved")
+    elif args.root_subvol is not None:
+        raise PairError("ext4 root must not name a Btrfs subvolume")
+    export = args.export_dir
+    release_data = stable_file(export / "uname", 128)
+    if release_data not in (args.release.encode(), (args.release + "\n").encode()):
+        raise PairError("UKI export release differs from expected root release")
+    uki_command = [sys.executable, str(ROOT / "scripts/verify-signed-uki.py"),
+                   "--uki", str(args.uki), "--uki-sha256", args.uki_sha256,
+                   "--cert", str(args.db_cert), "--cert-sha256", args.db_cert_sha256,
+                   "--kernel", str(export / "kernel"),
+                   "--config", str(export / "kernel.config"),
+                   "--initrd", str(export / "initramfs.img"),
+                   "--cmdline", str(export / "boot.cmdline"),
+                   "--os-release", str(export / "os-release"),
+                   "--uname-file", str(export / "uname"),
+                   "--luks-uuid", args.luks_uuid, "--root-uuid", args.root_uuid,
+                   "--root-fs", args.root_fs]
+    if args.root_subvol:
+        uki_command.extend(("--root-subvol", args.root_subvol))
+    report = json.loads(run(uki_command, "signed UKI gate"))
+    if report.get("release") != args.release:
+        raise PairError("verified UKI release differs from root release")
+    modular = check_root(args, args.release)
+    return {"release": args.release, "uki_sha256": report["uki_sha256"],
+            "root_uuid": args.root_uuid, "root_subvol": args.root_subvol or "",
+            "modules": "signed" if modular else "disabled"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--uki", type=Path, required=True)
+    parser.add_argument("--uki-sha256", required=True)
+    parser.add_argument("--db-cert", type=Path, required=True)
+    parser.add_argument("--db-cert-sha256", required=True, help="SHA-256 of PEM file bytes")
+    parser.add_argument("--export-dir", type=Path, required=True)
+    parser.add_argument("--root-tree", type=Path, required=True)
+    parser.add_argument("--release", required=True, help="independently reviewed kernel release")
+    parser.add_argument("--luks-uuid", required=True)
+    parser.add_argument("--root-uuid", required=True)
+    parser.add_argument("--root-fs", choices=("ext4", "btrfs"), required=True)
+    parser.add_argument("--root-subvol")
+    parser.add_argument("--module-path-allowlist", type=Path,
+                        help="exact installed in-tree .ko paths, distinct from Kconfig symbols")
+    parser.add_argument("--build-cert-sha256", help="independent SHA-256 of build certificate bytes")
+    parser.add_argument("--external-allowlist", type=Path)
+    parser.add_argument("--external-certificate", type=Path)
+    parser.add_argument("--external-cert-sha256")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(verify(args), sort_keys=True))
+    except (PairError, OSError, ValueError, UnicodeError, json.JSONDecodeError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

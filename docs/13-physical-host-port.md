@@ -644,6 +644,34 @@ enrollment. Use it only for normal UKIs; the signed rescue image deliberately
 has a different command-line policy. A
 [PAMD4 trial](../artifacts/signed-uki-postcopy-gate-20261027.md) exercised
 the verifier on an existing signed VM image.
+Before setting BootNext for a physical root slot, the read-only
+[`verify-release-pair.py`](../scripts/verify-release-pair.py) can run the signed UKI
+gate and bind its release to the **target root tree's** fstab, strict SELinux
+configuration, kernel and config copies, OS identity, and entire installed module
+release. For modular builds it also invokes the signature and depmod-index gate
+with an exact **`.ko` path** allowlist (distinct from the Kconfig symbol list used
+while signing):
+
+```sh
+python3 scripts/verify-release-pair.py \
+  --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
+  --db-cert "$DB_CERT" --db-cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
+  --export-dir "$EXPORT" --root-tree "$MOUNTED_B_ROOT" \
+  --release "$REVIEWED_B_RELEASE" \
+  --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
+  --root-fs btrfs --root-subvol @B \
+  --module-path-allowlist config/hardware/physical-amd-r8169-modules.paths \
+  --build-cert-sha256 "$REVIEWED_BUILD_CERT_FILE_SHA256"
+```
+
+All pins and the release must come from a record held outside the candidate
+root and ESP. For a module-free kernel, omit the module allowlist and build
+certificate pin. The tool inspects **files**, so first establish separately
+that `--root-tree` really is the intended, unlocked LUKS filesystem and Btrfs
+subvolume; a copied directory with matching contents can also pass. It does
+not make root userspace immutable after inspection or prove a physical boot.
+The [release-pair trial](../artifacts/release-pair-gate-20261027.md) used a
+disposable signed UKI and 11 actual Gentoo modules; no running VM was changed.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain
