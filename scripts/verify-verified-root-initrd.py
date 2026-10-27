@@ -38,6 +38,20 @@ SERVICE_REPO_FILES = {
     "var/lib/dracut/hooks/pre-pivot/99-gentooshit-verified-gentoo-root.sh":
         "scripts/verified-gentoo-root-trial-pre-pivot.sh",
 }
+SERVICE_V2_REPO_FILES = {
+    "usr/bin/open-verified-gentoo-root-trial.sh":
+        "scripts/verified-root-v2/open-verified-gentoo-root-trial.sh",
+    "usr/bin/prepare-verified-gentoo-resolver-trial.sh":
+        "scripts/verified-root-v2/prepare-verified-gentoo-resolver-trial.sh",
+    "usr/bin/mount-verified-gentoo-state-trial.sh":
+        "scripts/verified-root-v2/mount-verified-gentoo-state-trial.sh",
+    "var/lib/dracut/hooks/pre-mount/10-gentooshit-verified-gentoo-root.sh":
+        "scripts/verified-gentoo-root-trial-pre-mount.sh",
+    "var/lib/dracut/hooks/pre-pivot/40-gentooshit-verified-resolver.sh":
+        "scripts/verified-root-v2/verified-gentoo-resolver-trial-pre-pivot.sh",
+    "var/lib/dracut/hooks/pre-pivot/99-gentooshit-verified-gentoo-root.sh":
+        "scripts/verified-root-v2/verified-gentoo-root-trial-pre-pivot.sh",
+}
 
 
 class InitrdError(Exception):
@@ -185,14 +199,18 @@ def inspect(archive: bytes, profile: str, approval: dict,
             lines[1] != f"luks_uuid={luks_uuid}" or
             lines[2] != f"filesystem_uuid={filesystem_uuid}"):
         raise InitrdError("embedded manifest differs from signed boot identities")
-    if profile == "service-v1":
-        absent = ("etc/gentooshit-verified-root/full-v1.manifest",)
-        for path, source in SERVICE_REPO_FILES.items():
+    if profile in ("service-v1", "service-v2"):
+        other = "service-v2" if profile == "service-v1" else "service-v1"
+        absent = ("etc/gentooshit-verified-root/full-v1.manifest",
+                  f"etc/gentooshit-verified-root/{other}.manifest")
+        sources = SERVICE_REPO_FILES if profile == "service-v1" else SERVICE_V2_REPO_FILES
+        for path, source in sources.items():
             member = members[path]
             if archive[member.offset:member.offset + member.size] != (ROOT / source).read_bytes():
                 raise InitrdError(f"embedded service hook differs from reviewed source: {path}")
     else:
         absent = ("etc/gentooshit-verified-root/service-v1.manifest",
+                  "etc/gentooshit-verified-root/service-v2.manifest",
                   "var/lib/dracut/hooks/pre-pivot/40-gentooshit-verified-resolver.sh",
                   "usr/bin/mount-verified-gentoo-state-trial.sh",
                   "usr/bin/prepare-verified-gentoo-resolver-trial.sh")
@@ -208,7 +226,7 @@ def verify(initrd: Path, profile: str, luks_uuid: str,
     if not UUID.fullmatch(luks_uuid) or not UUID.fullmatch(filesystem_uuid):
         raise InitrdError("expected LUKS and filesystem UUIDs must be canonical")
     approvals = json.loads(APPROVALS.read_text())
-    if approvals.get("format") != 1 or profile not in ("full-v1", "service-v1"):
+    if approvals.get("format") != 1 or profile not in ("full-v1", "service-v1", "service-v2"):
         raise InitrdError("unknown verified-root approval profile")
     approval = approvals["profiles"][profile]
     approved_sha = approval["initrd_sha256"]
@@ -226,7 +244,7 @@ def verify(initrd: Path, profile: str, luks_uuid: str,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--initrd", type=Path, required=True)
-    parser.add_argument("--profile", choices=("full-v1", "service-v1"), required=True)
+    parser.add_argument("--profile", choices=("full-v1", "service-v1", "service-v2"), required=True)
     parser.add_argument("--luks-uuid", required=True)
     parser.add_argument("--filesystem-uuid", required=True)
     args = parser.parse_args()

@@ -793,10 +793,15 @@ and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-2
 to a [full Gentoo image trial](../artifacts/full-gentoo-verity-root-trial-20261027.md).
 The full image mounted through dm-verity and supplied an enforcing strict
 SELinux policy. Separate data and tree corruption clones were rejected, and a
-signed no-hook image could not mount the mutable Btrfs store. The trial stops
-before normal init; writable state, safe updates and a physical boot still
-need design and validation. The normal Btrfs slots retain the physical
-handoff gap.
+signed no-hook image could not mount the mutable Btrfs store. A later
+[service boot](../artifacts/verified-root-service-boot-20261027.md) reached
+OpenRC with separate encrypted writable state. A
+[reflinked A/B trial](../artifacts/verified-root-ab-reflink-trial-20261027.md)
+booted a changed verified root with a new signed hash, promoted B, returned
+to A, and recovered A after a missing-B one-shot failure. These results are
+VM-only. A physical update transaction, automatic hang recovery, state
+migration and hardware validation remain open. The normal writable Btrfs
+slots still retain the physical handoff gap.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

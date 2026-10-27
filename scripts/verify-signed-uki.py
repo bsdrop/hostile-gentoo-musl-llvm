@@ -195,7 +195,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         release_data = (input_dir / "uname").read_bytes()
         if not RELEASE.fullmatch(release_data):
             raise UkiError("reviewed kernel release is malformed")
-        trial_profile = ("service-v1" if args.verified_root_service_trial else
+        trial_profile = ("service-v2" if args.verified_root_service_v2_trial else
+                         "service-v1" if args.verified_root_service_trial else
                          "full-v1" if args.verified_root_trial else None)
         check_cmdline((input_dir / "cmdline").read_bytes(), args.luks_uuid,
                       args.root_uuid, args.root_fs, args.root_subvol,
@@ -255,6 +256,8 @@ def main() -> int:
                        help="approved full-v1 pre-pivot VM trial")
     trial.add_argument("--verified-root-service-trial", action="store_true",
                        help="approved service-v1 VM trial with encrypted writable state")
+    trial.add_argument("--verified-root-service-v2-trial", action="store_true",
+                       help="approved service-v2 VM A/B candidate trial")
     args = parser.parse_args()
     try:
         report = verify(args)

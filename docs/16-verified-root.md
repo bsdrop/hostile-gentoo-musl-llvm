@@ -35,6 +35,20 @@ to isolated VM trials and stop in the initrd. The service-trial UKI does
 reach normal init, but is also VM-only and must not be installed as a
 physical A/B boot entry.
 
+The [reflinked verified-root A/B trial](../artifacts/verified-root-ab-reflink-trial-20261027.md)
+then snapshotted the read-only service image to a candidate sharing
+20.46 GiB of extents. Under strict SELinux Enforcing, the candidate image
+was edited through a `mount_loopback_t` loop file, checked with `e2fsck`,
+given a new dm-verity tree and full verification, and sealed as another
+read-only subvolume. A separate signed VM UKI carried the B root hash and
+versioned initrd hooks. A and B each reached OpenRC with the expected
+read-only verified root; B passed a one-shot boot, promotion and ordinary
+reboot, then A booted again after rollback. When the B subvolume was
+temporarily unavailable, its one-shot boot failed before pivot and a manual
+reset returned to default A. This tests a candidate generation and firmware
+selection together; an automatic watchdog and production update mechanism
+still need work.
+
 ## Trust path to build
 
 1. Firmware enrolled with this installation's own PK, KEK and db verifies a
@@ -78,18 +92,19 @@ fixed fail-closed command line. This profile is VM-only.
 The [initrd approval gate](../scripts/verify-verified-root-initrd.py) now
 runs in both the host signer and the independent postcopy UKI verifier.
 `--verified-root-trial` selects the pinned `full-v1` initrd;
-`--verified-root-service-trial` selects `service-v1`. The
+`--verified-root-service-trial` selects `service-v1`;
+`--verified-root-service-v2-trial` selects the B candidate `service-v2`. The
 [approval record](../config/verified-root/approved-initrds.json) pins the
 complete compressed archive and the hashes and modes of the manifest,
 opener, SELinux loader and boot hooks, and requires root ownership. It parses
 the bounded zstd/newc archive, rejects duplicate or unsafe paths, compares
 the embedded manifest with this repository and the signed storage UUIDs,
-and checks the
-service hooks against the reviewed source files. A rebuilt initrd needs an
-explicitly reviewed new approval record before signing. The
+and checks the service hooks against the reviewed source files. A rebuilt
+initrd needs an explicitly reviewed new approval record before signing. The
 [negative signing trial](../artifacts/verified-root-initrd-approval-20261027.md)
 confirmed that the no-hook image and a wrong profile no longer produce a
-UKI. These are two VM approvals, not a physical-host signing profile.
+UKI. The B trial repeated the wrong-profile rejection. These are VM
+approvals, not a physical-host signing profile.
 
 ## Decisions required before a physical trial
 
@@ -101,8 +116,10 @@ UKI. These are two VM approvals, not a physical-host signing profile.
 - Define an authenticated boot manifest with exact LUKS UUID, filesystem
   identity, slot, data size, block geometry, hash algorithm, salt, root hash,
   and release. Bind it to a normal signed UKI and reject missing, duplicate
-  or override parameters. Keep private signing material off the candidate
-  root and ESP.
+  or override parameters. Independently inspect the candidate's complete
+  file-level change set before signing its new hash; the VM A/B signer did
+  not establish this trust boundary. Keep private signing material off the
+  candidate root and ESP.
 - Turn the tested VM state split into a production profile. Provision and
   label `/var`, `/home`, swap and resolver state reproducibly; review the
   remaining boot AVCs and OpenRC warnings without weakening enforcement.

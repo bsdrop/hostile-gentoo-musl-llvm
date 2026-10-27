@@ -49,6 +49,35 @@
           "mode": "0755", "sha256": "9898cd5c6d2c69f8b05e4afe3a308dcb5b2fa6571ce1194c5a7f92884cdecb83"
         }
       }
+    },
+    "service-v2": {
+      "initrd_sha256": "9d59a72448a49ce3534a5419054f625ed8268df96f25a941929cabac4a205d07",
+      "members": {
+        "etc/gentooshit-verified-root/service-v2.manifest": {
+          "mode": "0600", "sha256": "2d10dc1d45068866a82acb8eaadcedf0e406ff2d70176d84f1d4ffa158524d78"
+        },
+        "usr/bin/mount-verified-gentoo-state-trial.sh": {
+          "mode": "0755", "sha256": "1fb39cbb64aaebfc861ac69a8a1cda0ac322e3189950ac7cb7f91f32db99e36d"
+        },
+        "usr/bin/open-verified-gentoo-root-trial.sh": {
+          "mode": "0755", "sha256": "7a3c95c9e0465ce4a5d9f8a6f7b00696709ed959410c62500240d45f011869e7"
+        },
+        "usr/bin/prepare-verified-gentoo-resolver-trial.sh": {
+          "mode": "0755", "sha256": "b0637e79545197108a871a47f4fcc93c4a34ec8364464a39089fedaafb1acaad"
+        },
+        "var/lib/dracut/hooks/pre-mount/10-gentooshit-verified-gentoo-root.sh": {
+          "mode": "0755", "sha256": "5e46d127a943a419ca0a77dd13ce6e2d873771431e5181431054b38316b9d0b3"
+        },
+        "var/lib/dracut/hooks/pre-pivot/40-gentooshit-verified-resolver.sh": {
+          "mode": "0755", "sha256": "3de522094965c435f5f2bce6ec69b44d7882a2971a17ebf02a9fb3945ce29c19"
+        },
+        "var/lib/dracut/hooks/pre-pivot/50-selinux-loadpolicy.sh": {
+          "mode": "0755", "sha256": "da213cbfd8977d9bf168c947c4ef21cbc6805bba7d5e93fc15195eeab22385d3"
+        },
+        "var/lib/dracut/hooks/pre-pivot/99-gentooshit-verified-gentoo-root.sh": {
+          "mode": "0755", "sha256": "704967a4ccbde93dbb39219f0a0791feafd7eb4e2ad4bbaf33934817c7e3130f"
+        }
+      }
     }
   }
 }

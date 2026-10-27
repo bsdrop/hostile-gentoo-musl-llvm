@@ -126,7 +126,8 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_physical_profile_refuses_verified_root_trial(self):
-        for flag in ("--verified-root-trial", "--verified-root-service-trial"):
+        for flag in ("--verified-root-trial", "--verified-root-service-trial",
+                     "--verified-root-service-v2-trial"):
             with self.subTest(flag=flag):
                 result = self.run_builder(extra=("--root-fs", "btrfs", "--root-subvol",
                                                  "@restored", flag))

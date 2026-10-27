@@ -4,11 +4,11 @@ set -euo pipefail
 umask 077
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 usage() {
-  echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial]" >&2
+  echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial|--verified-root-service-v2-trial]" >&2
   echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --db-cert-der-sha256 HASH [--module-allowlist PATH]" >&2
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
-VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0
+VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
 PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN=''
 REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
 INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
@@ -21,6 +21,7 @@ while (($#)); do
     --rescue-pre-mount) RESCUE_PRE_MOUNT=1; shift;;
     --verified-root-trial) VERIFIED_ROOT_TRIAL=1; shift;;
     --verified-root-service-trial) VERIFIED_ROOT_SERVICE_TRIAL=1; shift;;
+    --verified-root-service-v2-trial) VERIFIED_ROOT_SERVICE_V2_TRIAL=1; shift;;
     --physical-profile) PROFILE=physical; shift;;
     --storage) [[ $# -ge 2 ]] || { usage; exit 2; }; STORAGE=$2; shift 2;;
     --input) [[ $# -ge 2 ]] || { usage; exit 2; }; INPUTS+=("$2"); shift 2;;
@@ -38,17 +39,18 @@ while (($#)); do
 done
 [[ -n "$EXPORT" && -n "$OUTPUT" ]] || { usage; exit 2; }
 [[ "$ROOT_FS" == ext4 || "$ROOT_FS" == btrfs ]] || { usage; exit 2; }
-(( !(VERIFIED_ROOT_TRIAL && VERIFIED_ROOT_SERVICE_TRIAL) )) || {
+(( VERIFIED_ROOT_TRIAL + VERIFIED_ROOT_SERVICE_TRIAL + VERIFIED_ROOT_SERVICE_V2_TRIAL <= 1 )) || {
   echo 'Select exactly one verified-root trial profile' >&2; exit 2
 }
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   [[ $ROOT_FS == btrfs && $ROOT_SUBVOL == @restored && $RESCUE_PRE_MOUNT == 0 ]] || {
     echo 'The verified-root trial requires the fixed Btrfs store and no rescue break' >&2; exit 2
   }
 fi
 if [[ $PROFILE == physical ]]; then
   [[ $RESCUE_PRE_MOUNT == 0 && $VERIFIED_ROOT_TRIAL == 0 &&
-     $VERIFIED_ROOT_SERVICE_TRIAL == 0 && -n $STORAGE && ${#INPUTS[@]} -gt 0 &&
+     $VERIFIED_ROOT_SERVICE_TRIAL == 0 && $VERIFIED_ROOT_SERVICE_V2_TRIAL == 0 &&
+     -n $STORAGE && ${#INPUTS[@]} -gt 0 &&
      ${#GPUS[@]} -gt 0 && ${#NETWORK[@]} -gt 0 && ${#NET_VENDORS[@]} -gt 0 &&
      $DB_DER_PIN =~ ^[0-9a-f]{64}$ && -n ${GENTOO_KEY_DIR:-} ]] || {
     echo 'Physical signing needs explicit hardware, independent db DER pin and GENTOO_KEY_DIR; rescue mode is separate; verified-root trial is VM-only' >&2; exit 2
@@ -88,7 +90,7 @@ else
 fi
 CMDLINE_TEMPLATE="$REPO/config/secure-boot.cmdline.template"
 [[ "$ROOT_FS" == ext4 ]] || CMDLINE_TEMPLATE="$REPO/config/secure-boot-btrfs.cmdline.template"
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   CMDLINE_TEMPLATE="$REPO/config/verified-root/full-v1.cmdline.template"
 fi
 [[ -s "$CMDLINE_TEMPLATE" ]] || { echo "Missing reviewed command-line template: $CMDLINE_TEMPLATE" >&2; exit 1; }
@@ -154,7 +156,7 @@ else
     grep -qx "$option" "$EXPORT/kernel.config" || { echo "Btrfs root needs $option" >&2; exit 1; }
   done
 fi
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   for option in 'CONFIG_DM_VERITY=y' 'CONFIG_DM_BUFIO=y' 'CONFIG_EXT4_FS=y' \
                 'CONFIG_BLK_DEV_LOOP=y'; do
     grep -qx "$option" "$EXPORT/kernel.config" || {
@@ -190,9 +192,10 @@ cmp -s "$EXPORT/boot.cmdline" <(sed -e "s/__LUKS_UUID__/$luks_uuid/g" \
   -e "s/rootflags=subvol=@ ro/rootflags=subvol=$ROOT_SUBVOL ro/" "$CMDLINE_TEMPLATE") || {
   echo 'Kernel command line differs from the reviewed template' >&2; exit 1
 }
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   trial_profile=full-v1
   (( ! VERIFIED_ROOT_SERVICE_TRIAL )) || trial_profile=service-v1
+  (( ! VERIFIED_ROOT_SERVICE_V2_TRIAL )) || trial_profile=service-v2
   python3 "$REPO/scripts/verify-verified-root-initrd.py" \
     --initrd "$EXPORT/initramfs.img" --profile "$trial_profile" \
     --luks-uuid "$luks_uuid" --filesystem-uuid "$root_uuid"
