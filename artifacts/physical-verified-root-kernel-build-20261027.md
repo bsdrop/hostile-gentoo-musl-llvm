@@ -80,3 +80,6 @@ not a physical operating-system boot. The guest-generated module signing
 key is a trial identity. A production release still needs independently
 controlled signing keys, a physical verified-root initrd and manifest, UKI
 signing, firmware/driver bring-up, state migration and rollback testing.
+The [later zstd firmware build](physical-verified-root-zstd-firmware-build-20261027.md)
+addresses this first candidate's incompatibility with the present host's
+14 compressed RX 9060 XT firmware files. It remains a separate release.

@@ -114,7 +114,9 @@ no reference to this text, then file that.
   host files ([build record](artifacts/physical-kernel-build-20261026.md)).
   A later [physical-only verified-root build](artifacts/physical-verified-root-kernel-build-20261027.md)
   compiled a distinct kernel and 13 signed modules and checked their bytes
-  and PCI aliases; it has not booted on physical hardware.
+  and PCI aliases. A [separate zstd-enabled release](artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
+  passed the current host's 14-file compressed AMD firmware gate. Neither
+  candidate has booted on physical hardware.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](docs/07-exceptions.md).

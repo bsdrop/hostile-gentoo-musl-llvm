@@ -155,6 +155,10 @@ passed that static gate, and an
 produced a matching bzImage and 13 signed modules. The current PAMD5B
 normal kernel has dm-verity disabled, and no physical verified-root UKI has
 been signed or booted.
+The first physical-only build could not consume the current host's `.zst`
+AMDGPU files. A [distinct zstd-enabled build](../artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
+passed the 14-file host hash/format gate; it still has not booted on the
+physical GPU.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

@@ -13,6 +13,7 @@ SCRIPT = ROOT / "scripts/verify-physical-kernel-config.py"
 BASE = ROOT / "artifacts/kernel-configs/physical-amd-pamd5b-btrfs.config"
 HOST_ONLY = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly.config"
 HOST_VERITY = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly-verity.config"
+HOST_VERITY_ZSTD = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly-verity-zstd.config"
 ALLOW = ROOT / "config/hardware/physical-amd-r8169-modules.allow"
 VERITY = ROOT / "artifacts/kernel-configs/verity-v1.config"
 SPEC = importlib.util.spec_from_file_location("physical_kernel_config", SCRIPT)
@@ -36,7 +37,7 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
 
     def gate(self, *gpus: str, physical_only: bool = False,
              host_kvm: str = "amd", verified_root_backing: str | None = None,
-             root_fs: str | None = None):
+             root_fs: str | None = None, firmware_zstd_only: bool = False):
         command = [sys.executable, str(SCRIPT), "--config", str(self.config),
                    "--storage", "nvme", "--root-fs",
                    root_fs or ("ext4" if physical_only else "btrfs"),
@@ -49,6 +50,8 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
             command.append("--physical-only")
         if verified_root_backing:
             command.extend(("--verified-root-backing", verified_root_backing))
+        if firmware_zstd_only:
+            command.append("--firmware-zstd-only")
         return subprocess.run(command, capture_output=True, text=True, check=False)
 
     def test_verified_root_backing_checks_real_resolved_configs(self):
@@ -91,6 +94,21 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
         self.assertEqual(wrong_root.returncode, 1)
         self.assertIn("verified-root image profile requires --root-fs ext4",
                       wrong_root.stdout)
+
+    def test_zstd_firmware_profile_resolves_without_other_drivers(self):
+        self.config.write_bytes(HOST_VERITY.read_bytes())
+        old = self.gate("amd", physical_only=True,
+                        verified_root_backing="files", firmware_zstd_only=True)
+        self.assertEqual(old.returncode, 1)
+        self.assertIn("CONFIG_FW_LOADER_COMPRESS: expected y", old.stdout)
+
+        self.config.write_bytes(HOST_VERITY_ZSTD.read_bytes())
+        new = self.gate("amd", physical_only=True,
+                        verified_root_backing="files", firmware_zstd_only=True)
+        self.assertEqual(new.returncode, 0, new.stdout + new.stderr)
+        original = MODULE.read_config(HOST_VERITY)
+        candidate = MODULE.read_config(HOST_VERITY_ZSTD)
+        self.assertNotEqual(original["CONFIG_LOCALVERSION"], candidate["CONFIG_LOCALVERSION"])
 
     def test_unselected_gpu_requires_explicit_hybrid_selection(self):
         self.assertEqual(self.gate("amd").returncode, 0)

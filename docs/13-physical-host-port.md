@@ -117,6 +117,11 @@ compiled its own bzImage and 13 signed modules, then verified their embedded
 config, signatures and PCI aliases. The candidate has not booted or been
 signed as a physical UKI; the current physical signing profile still rejects
 the VM-only verified-root trial mode.
+A [zstd follow-up](../artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
+resolved and built a separate physical-only release after the first build's
+AMDGPU module rejected all 14 compressed host firmware files. The new
+module and config passed the exact 14-file hash/format gate. This is a
+firmware-readiness check on host files, not a physical GPU boot.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
 matches that driver. After `modules_install` and `depmod`, run the
@@ -318,6 +323,10 @@ module. The package and files survived a second B boot; a normal reboot
 returned to A. Portage's kernel capability check required both `KERNEL_DIR`
 and `KBUILD_OUTPUT` to name the PAMD5D versioned tree. The physical GPU was
 not exercised.
+The later [physical-only verified-root zstd build](../artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
+passed the same 14-file gate against this host's pinned compressed bytes.
+Its Gentoo guest did not install those firmware files; a physical root must
+install a reviewed Gentoo package and repeat the exact-byte inventory.
 When updating an A/B Btrfs host, keep each root slot's installed firmware
 format compatible with that slot's kernel. A running A kernel without zstd
 support cannot use B's compressed files; verify the fallback root's firmware
