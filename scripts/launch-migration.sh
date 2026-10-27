@@ -78,7 +78,7 @@ else
   LIVE_LABEL="$GENTOO_LIVE_LABEL"
 fi
 LIVE_CMDLINE="dokeymap root=live:CDLABEL=$LIVE_LABEL rd.live.dir=/ rd.live.squashimg=image.squashfs cdroot console=ttyS0,115200"
-qemu-system-x86_64 \
+"$REPO/scripts/run-limited-vm.py" --memory-mb "$MEMORY_MB" --vcpus "$CPUS" -- qemu-system-x86_64 \
   -name gentoo-luks-migration -enable-kvm -cpu host -smp "$CPUS" -m "$MEMORY_MB" \
   -machine q35 -drive "if=pflash,format=raw,readonly=on,file=$UEFI_CODE" \
   -drive "if=pflash,format=raw,file=$RUNTIME/OVMF_VARS.fd" \

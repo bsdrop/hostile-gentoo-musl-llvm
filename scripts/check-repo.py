@@ -70,6 +70,7 @@ FORBIDDEN_BASE_USE = {"X", "pulseaudio", "systemd"}
 AI_DISCLAIMER_SHA256 = "70a7138139d95c96d4748134fc4ca100497e7ac97facaf142bf9194d2a573c12"
 PRIVATE_KEY_MARKER = re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----")
 PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
+                "scripts/run-limited-vm.py",
                 "scripts/verify-module-signatures.py", "scripts/verify-bzimage-config.py",
                 "scripts/verify-physical-kernel-config.py", "scripts/render-host-firewall.py",
                 "scripts/verify-pci-module-aliases.py",
@@ -307,6 +308,9 @@ def main() -> int:
         launcher = (ROOT / "scripts" / name).read_text()
         if '[[ "$CPUS" =~ ^[12]$ ]]' not in launcher:
             problems.append(f"scripts/{name}: two-vCPU ceiling is missing")
+        if ('"$REPO/scripts/run-limited-vm.py" --memory-mb "$MEMORY_MB" '
+                '--vcpus "$CPUS" -- qemu-system-x86_64') not in launcher:
+            problems.append(f"scripts/{name}: host CPU and RAM gate is missing")
         disk_ids = ("sourcedisk", "targetdisk") if name == "launch-migration.sh" else ("guestdisk",)
         required_devices = [
             *(f"-device virtio-blk-pci,drive={disk},disable-legacy=on" for disk in disk_ids),

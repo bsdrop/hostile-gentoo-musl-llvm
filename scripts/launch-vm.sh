@@ -91,7 +91,7 @@ if [[ -f "$RUNTIME/authorized_keys" ]]; then
   cp "$RUNTIME/authorized_keys" "$SHARE_DIR/authorized_keys"
 fi
 
-qemu-system-x86_64 \
+"$REPO/scripts/run-limited-vm.py" --memory-mb "$MEMORY_MB" --vcpus "$CPUS" -- qemu-system-x86_64 \
   -name gentoo-musl-llvm-live \
   -enable-kvm -cpu host -smp "$CPUS" -m "$MEMORY_MB" \
   -machine q35 \

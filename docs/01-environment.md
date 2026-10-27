@@ -12,7 +12,9 @@ destroyed a real system.
 
 The install was therefore run inside a fresh QEMU/KVM guest: a 60 GiB qcow2 disk, 8 vCPU, 16 GiB RAM,
 UEFI (OVMF), and virtio devices. The guest disk is a file under `qemu-run/`; host disks are not passed
-through. The full current setup procedure is in [09-reproduce.md](09-reproduce.md).
+through. That vCPU count describes the historical first run; the current
+launchers cap new guests at two vCPUs. The full current setup procedure is in
+[09-reproduce.md](09-reproduce.md).
 
 ## Two launchers
 
@@ -27,6 +29,34 @@ through. The full current setup procedure is in [09-reproduce.md](09-reproduce.m
 
 A `reboot` inside the disk-booted guest returns through GRUB (QEMU resets and boots the disk again),
 so reboot persistence can be tested.
+
+## Shared-host resource gate
+
+All four repository VM launchers now call
+[`run-limited-vm.py`](../scripts/run-limited-vm.py) immediately before QEMU.
+It rejects a guest above two vCPUs, selects at most two host CPUs, and
+executes QEMU with `nice` at least 10. On this server it selects CPUs 4 and 5
+when both are allowed by the caller's current affinity; on another machine
+it uses the first two allowed CPUs. Set `GENTOO_HOST_CPUSET=4,5` to require
+an explicit one- or two-CPU selection. Unavailable, duplicate and larger
+sets fail before launch.
+
+The gate reads `MemAvailable` and any finite cgroup-v2 memory limit. It
+requires enough current headroom for the requested `GENTOO_MEMORY_MB` plus
+the larger of 4 GiB or 10% of host RAM. `GENTOO_VM_RESERVE_MB` can select a
+different explicit reserve, but cannot go below 1 GiB. Check admission
+without starting QEMU:
+
+```sh
+python3 scripts/run-limited-vm.py --memory-mb 4096 --vcpus 2 --dry-run
+```
+
+On the loaded shared host, the launchers' 16 GiB guest default may be
+rejected. Keep enough RAM for the intended build workload before lowering
+`GENTOO_MEMORY_MB`. This check does not reserve memory against concurrent
+processes or impose a host RSS limit after launch. It never signals existing
+VMs. Manually issued QEMU commands outside these four launchers still need
+their own CPU affinity, priority and memory review.
 
 ## Reaching the guest
 

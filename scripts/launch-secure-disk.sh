@@ -52,7 +52,7 @@ done
 [[ "$CPUS" =~ ^[12]$ ]] || { echo 'GENTOO_CPUS must be 1 or 2' >&2; exit 2; }
 [[ "$DISPLAY_BACKEND" =~ ^(none|gtk|sdl)$ ]] || { echo 'GENTOO_DISPLAY must be none, gtk, or sdl' >&2; exit 2; }
 [[ "$AUDIO_BACKEND" =~ ^(none|pipewire|alsa)$ ]] || { echo 'GENTOO_AUDIO_BACKEND must be none, pipewire, or alsa' >&2; exit 2; }
-exec qemu-system-x86_64 \
+exec "$REPO/scripts/run-limited-vm.py" --memory-mb "$MEMORY_MB" --vcpus "$CPUS" -- qemu-system-x86_64 \
   -name gentoo-musl-llvm-encrypted -enable-kvm -cpu host -smp "$CPUS" -m "$MEMORY_MB" \
   -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on \
   -drive "if=pflash,format=raw,readonly=on,file=$UEFI_CODE" \
