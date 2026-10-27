@@ -79,14 +79,16 @@ def read_state(directory: Path, names: tuple[str, ...]) -> dict[str, tuple[int, 
 
 def check_mode(name: str, entry: tuple[int, bytes], expected: int) -> None:
     attributes, value = entry
-    if attributes & 0x06 != 0x06 or value != bytes((expected,)):
+    if attributes != 0x06 or value != bytes((expected,)):
         raise VerificationError(f"{name}: unexpected attributes or value; expected {expected}")
 
 
 def single_x509(name: str, entry: tuple[int, bytes]) -> bytes:
     attributes, value = entry
-    if attributes & 0x27 != 0x27:
-        raise VerificationError(f"{name}: missing NV/BS/RT/time-based-auth attributes")
+    # GetVariable may also return the deprecated authenticated-write bit, but
+    # never append-write. Enhanced authentication changes the payload format.
+    if attributes not in (0x27, 0x37):
+        raise VerificationError(f"{name}: unexpected authenticated-variable attributes")
     if len(value) < 28:
         raise VerificationError(f"{name}: truncated EFI_SIGNATURE_LIST")
     kind = uuid.UUID(bytes_le=value[:16])

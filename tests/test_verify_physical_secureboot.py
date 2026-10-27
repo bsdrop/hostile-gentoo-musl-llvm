@@ -68,6 +68,8 @@ class PhysicalSecureBootTests(unittest.TestCase):
 
     def test_exact_three_anchors_and_active_mode_pass(self):
         self.assertEqual(self.verify()["db"], self.references["db"][1])
+        self.write("db", 0x37, self.siglist(self.references["db"][2]))
+        self.assertEqual(self.verify()["db"], self.references["db"][1])
 
     def test_extra_trust_entry_and_second_list_fail(self):
         der = self.references["db"][2]
@@ -95,9 +97,12 @@ class PhysicalSecureBootTests(unittest.TestCase):
 
     def test_secure_boot_setup_audit_and_attributes_fail_closed(self):
         cases = (("SecureBoot", 0x06, b"\x00"),
+                 ("SecureBoot", 0x07, b"\x01"),
                  ("SetupMode", 0x06, b"\x01"),
                  ("AuditMode", 0x06, b"\x01"),
-                 ("KEK", 0x07, self.siglist(self.references["KEK"][2])))
+                 ("KEK", 0x07, self.siglist(self.references["KEK"][2])),
+                 ("KEK", 0x67, self.siglist(self.references["KEK"][2])),
+                 ("KEK", 0xa7, self.siglist(self.references["KEK"][2])))
         for name, attrs, value in cases:
             with self.subTest(name=name):
                 original = MODULE.variable_path(self.efivars, name).read_bytes()
