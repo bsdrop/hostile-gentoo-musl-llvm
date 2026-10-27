@@ -40,6 +40,42 @@ def block_id(path: Path) -> tuple[int, int]:
     return os.major(info.st_rdev), os.minor(info.st_rdev)
 
 
+def partition_geometry(identity: tuple[int, int], partuuid: str,
+                       sys_root: Path = Path("/sys")) -> tuple[int, int]:
+    """Bind the GPT signature to one visible partition and its LBA range."""
+    matches = []
+    for entry in (sys_root / "class/block").iterdir():
+        values = [line[9:] for line in (entry / "uevent").read_text().splitlines()
+                  if line.startswith("PARTUUID=")]
+        if len(values) > 1:
+            raise EspError(f"duplicate PARTUUID field in sysfs: {entry}")
+        if values and values[0].lower() == partuuid:
+            device = (entry / "dev").read_text().strip()
+            if not re.fullmatch(r"[0-9]+:[0-9]+", device):
+                raise EspError(f"malformed sysfs block identity: {entry}")
+            matches.append(tuple(int(item) for item in device.split(":")))
+    if matches != [identity]:
+        raise EspError("ESP PARTUUID is absent, duplicated, or belongs to another partition")
+
+    partition = (sys_root / f"dev/block/{identity[0]}:{identity[1]}").resolve(strict=True)
+    if not (partition / "partition").is_file():
+        raise EspError("reviewed ESP block device is not a partition")
+
+    def number(path: Path) -> int:
+        value = path.read_text().strip()
+        if not re.fullmatch(r"[0-9]{1,20}", value):
+            raise EspError(f"invalid partition geometry: {path}")
+        return int(value)
+
+    start = number(partition / "start")
+    size = number(partition / "size")
+    logical = number(partition.parent / "queue/logical_block_size")
+    if (not start or not size or logical < 512 or logical % 512 or
+            start * 512 % logical or size * 512 % logical):
+        raise EspError("ESP partition geometry is not aligned to logical blocks")
+    return start * 512 // logical, size * 512 // logical
+
+
 def mount_record(esp: Path) -> dict:
     try:
         records = json.loads(run(["findmnt", "--json", "--mountpoint", str(esp),
@@ -51,7 +87,7 @@ def mount_record(esp: Path) -> dict:
     return records[0]
 
 
-def check_topology(esp: Path, device: Path, partuuid: str) -> tuple[dict, tuple[int, int], str, tuple]:
+def check_topology(esp: Path, device: Path, partuuid: str) -> tuple:
     if not esp.is_absolute() or esp.is_symlink() or not esp.is_dir() or esp.resolve() != esp:
         raise EspError("ESP must be an absolute, real mountpoint")
     if device.parent != Path("/dev/disk/by-id") or device.name in (".", ".."):
@@ -75,7 +111,8 @@ def check_topology(esp: Path, device: Path, partuuid: str) -> tuple[dict, tuple[
                   "PARTTYPE,PARTN", str(device)]).split()
     if len(fields) != 2 or fields[0].lower() != ESP_TYPE or not fields[1].isdigit():
         raise EspError("partition is not a GPT EFI System Partition")
-    return record, identity, fields[1], check_exclusive_readonly_mount(esp, "vfat")
+    geometry = partition_geometry(identity, partuuid)
+    return record, identity, fields[1], geometry, check_exclusive_readonly_mount(esp, "vfat")
 
 
 def file_sha256(path: Path) -> str:
@@ -104,7 +141,8 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def check_boot_state(state: str, partuuid: str, partition: str, known_slot: str,
+def check_boot_state(state: str, partuuid: str, partition: str,
+                     geometry: tuple[int, int], known_slot: str,
                      known_id: str, candidate_id: str) -> None:
     def one(pattern: str, label: str) -> str:
         matches = re.findall(pattern, state, re.MULTILINE | re.IGNORECASE)
@@ -132,15 +170,20 @@ def check_boot_state(state: str, partuuid: str, partition: str, known_slot: str,
     for boot_id, slot in ((known_id, known_slot),
                           (candidate_id, "B" if known_slot == "A" else "A")):
         active, body = entries.get(boot_id, (False, ""))
-        if not active or body.count("HD(") != 1:
+        if not active or len(re.findall(r"HD\(", body, re.IGNORECASE)) != 1:
             raise EspError(f"Boot{boot_id} is inactive or has an ambiguous device path")
         # efibootmgr prints either HD(...)/\\EFI\\... or HD(...)/File(\\EFI\\...).
         path = rf"\\EFI\\Gentoo\\{slot}\.efi"
         match = re.search(r"(?:^|[\s/])HD\((?P<part>[0-9]+),GPT,"
-                          r"(?P<uuid>[0-9a-fA-F-]{36}),[^)]*\)/"
+                          r"(?P<uuid>[0-9a-fA-F-]{36}),"
+                          r"(?P<start>0x[0-9a-fA-F]{1,16}|[0-9]{1,20}),"
+                          r"(?P<size>0x[0-9a-fA-F]{1,16}|[0-9]{1,20})\)/"
                           rf"(?:{path}|File\({path}\))$", body, re.IGNORECASE)
         if (not match or match["part"] != partition or
-                match["uuid"].lower() != partuuid):
+                not UUID.fullmatch(match["uuid"].lower()) or
+                match["uuid"].lower() != partuuid or
+                tuple(int(match[field], 16 if match[field].lower().startswith("0x") else 10)
+                      for field in ("start", "size")) != geometry):
             raise EspError(f"Boot{boot_id} does not select the reviewed ESP and {slot} slot")
 
 
@@ -172,7 +215,7 @@ def verify(args: argparse.Namespace) -> None:
         if file_sha256(path) != expected:
             raise EspError(f"reviewed SHA-256 differs from ESP copy: {path}")
     first_state = run(["efibootmgr", "-v"])
-    check_boot_state(first_state, args.esp_partuuid, topology[2],
+    check_boot_state(first_state, args.esp_partuuid, topology[2], topology[3],
                      args.known_slot, known_id, candidate_id)
     if check_topology(args.esp, args.esp_device, args.esp_partuuid) != topology:
         raise EspError("ESP mount or block identity changed during verification")

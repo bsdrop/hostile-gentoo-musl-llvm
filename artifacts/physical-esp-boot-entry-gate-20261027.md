@@ -62,6 +62,8 @@ The [later mount-isolation gate](mount-isolation-gate-20261027.md) rejects
 this read-only bind because the same ESP is still mounted writable at
 `/boot`. The historical pass demonstrates the A/B hash and UEFI entry
 checks; it is not a positive run under the current production policy.
+The [geometry follow-up](physical-esp-geometry-20261027.md) additionally
+checks both `HD(...)` LBA fields and rejects duplicate visible PARTUUIDs.
 
 The gate limits a common split identity: a correctly signed UKI can be copied
 to one ESP while firmware boots a similarly named file from another. It still

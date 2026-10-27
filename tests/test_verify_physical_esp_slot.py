@@ -24,9 +24,10 @@ def state(known_path=r"\EFI\Gentoo\A.efi", candidate_path=r"\EFI\Gentoo\B.efi"):
 
 class EspSlotTests(unittest.TestCase):
     def test_boot_entries_bind_both_active_slots_to_same_gpt_partition(self):
-        MODULE.check_boot_state(state(), PARTUUID, "1", "A", "0001", "0002")
+        geometry = (0x800, 0x200000)
+        MODULE.check_boot_state(state(), PARTUUID, "1", geometry, "A", "0001", "0002")
         wrapped = state(candidate_path=r"File(\EFI\Gentoo\B.efi)")
-        MODULE.check_boot_state(wrapped, PARTUUID, "1", "A", "0001", "0002")
+        MODULE.check_boot_state(wrapped, PARTUUID, "1", geometry, "A", "0001", "0002")
         bad_states = (
             state().replace("BootOrder: 0001,0002", "BootOrder: 0002,0001"),
             state().replace("BootOrder: 0001,0002", "BootOrder: 0001,0002,0002"),
@@ -36,13 +37,50 @@ class EspSlotTests(unittest.TestCase):
             state().replace("Boot0002*", "Boot0003*"),
             state().replace("0x800,0x200000)/\\EFI\\Gentoo\\B", "0x800,0x200000)/\\EFI\\Gentoo\\A"),
             state().replace("Boot0002* Gentoo B\tHD(1", "Boot0002* Gentoo B\tHD(2"),
-            state().replace("Boot0002* Gentoo B\tHD(1,GPT,", "Boot0002* Gentoo B\tHD(1,GPT,00000000-0000-0000-0000-000000000000"),
+            state().replace(f"Boot0002* Gentoo B\tHD(1,GPT,{PARTUUID}",
+                            "Boot0002* Gentoo B\tHD(1,GPT,00000000-0000-0000-0000-000000000000"),
+            state().replace("0x800,0x200000)/\\EFI\\Gentoo\\B", "0x900,0x200000)/\\EFI\\Gentoo\\B"),
+            state().replace("0x800,0x200000)/\\EFI\\Gentoo\\B", "0x800,0x100000)/\\EFI\\Gentoo\\B"),
+            state().replace("0x800,0x200000)/\\EFI\\Gentoo\\B", ")/\\EFI\\Gentoo\\B"),
             state() + f"Boot0002* duplicate\tHD(1,GPT,{PARTUUID},0x800,0x200000)/\\EFI\\Gentoo\\B.efi\n",
             state(candidate_path=r"File(\EFI\Gentoo\B.efi"),
         )
         for bad in bad_states:
             with self.subTest(bad=bad), self.assertRaises(MODULE.EspError):
-                MODULE.check_boot_state(bad, PARTUUID, "1", "A", "0001", "0002")
+                MODULE.check_boot_state(bad, PARTUUID, "1", geometry, "A", "0001", "0002")
+
+    def test_kernel_partition_geometry_and_duplicate_guid(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            sys_root = Path(temporary)
+            disk = sys_root / "devices/disk"
+            part = disk / "part1"
+            part.mkdir(parents=True)
+            (disk / "queue").mkdir()
+            (disk / "queue/logical_block_size").write_text("512\n")
+            for name, value in (("partition", "1\n"), ("start", "2048\n"),
+                                ("size", "2097152\n"), ("dev", "259:1\n"),
+                                ("uevent", f"DEVTYPE=partition\nPARTUUID={PARTUUID}\n")):
+                (part / name).write_text(value)
+            (sys_root / "class/block").mkdir(parents=True)
+            (sys_root / "class/block/part1").symlink_to(part)
+            (sys_root / "dev/block").mkdir(parents=True)
+            (sys_root / "dev/block/259:1").symlink_to(part)
+            self.assertEqual(MODULE.partition_geometry((259, 1), PARTUUID, sys_root),
+                             (0x800, 0x200000))
+            (disk / "queue/logical_block_size").write_text("4096\n")
+            self.assertEqual(MODULE.partition_geometry((259, 1), PARTUUID, sys_root),
+                             (0x100, 0x40000))
+            (part / "start").write_text("2049\n")
+            with self.assertRaisesRegex(MODULE.EspError, "aligned"):
+                MODULE.partition_geometry((259, 1), PARTUUID, sys_root)
+            (part / "start").write_text("2048\n")
+            second = disk / "part2"
+            second.mkdir()
+            (second / "uevent").write_text(f"PARTUUID={PARTUUID}\n")
+            (second / "dev").write_text("259:2\n")
+            (sys_root / "class/block/part2").symlink_to(second)
+            with self.assertRaisesRegex(MODULE.EspError, "duplicated"):
+                MODULE.partition_geometry((259, 1), PARTUUID, sys_root)
 
     def test_mount_gate_rejects_wrong_partition_type_source_and_rw(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -56,6 +94,7 @@ class EspSlotTests(unittest.TestCase):
                 return f"{MODULE.ESP_TYPE} 1"
             with patch.object(MODULE, "run", side_effect=run), \
                     patch.object(MODULE, "block_id", return_value=(259, 1)), \
+                    patch.object(MODULE, "partition_geometry", return_value=(0x800, 0x200000)), \
                     patch.object(MODULE, "check_exclusive_readonly_mount", return_value=("mount",)):
                 self.assertEqual(MODULE.check_topology(esp, device, PARTUUID)[2], "1")
                 record["options"] = "rw,fmask=0077"
@@ -68,6 +107,7 @@ class EspSlotTests(unittest.TestCase):
             record["fstype"] = "vfat"
             with patch.object(MODULE, "run", side_effect=run), \
                     patch.object(MODULE, "block_id", side_effect=[(259, 1), (259, 2)]), \
+                    patch.object(MODULE, "partition_geometry", return_value=(0x800, 0x200000)), \
                     patch.object(MODULE, "check_exclusive_readonly_mount", return_value=("mount",)):
                 with self.assertRaisesRegex(MODULE.EspError, "not the reviewed"):
                     MODULE.check_topology(esp, device, PARTUUID)
@@ -82,7 +122,8 @@ class EspSlotTests(unittest.TestCase):
                                       esp_partuuid=PARTUUID, known_slot="A",
                                       known_boot_id="0001", candidate_boot_id="0002",
                                       known_sha256="a" * 64, candidate_sha256="b" * 64)
-            topology = ({"target": str(esp), "options": "ro"}, (259, 1), "1")
+            topology = ({"target": str(esp), "options": "ro"}, (259, 1), "1",
+                        (0x800, 0x200000), ("mount",))
             with patch.object(MODULE, "check_topology", return_value=topology), \
                     patch.object(MODULE, "file_sha256", side_effect=["a" * 64, "b" * 64,
                                                                     "a" * 64]), \

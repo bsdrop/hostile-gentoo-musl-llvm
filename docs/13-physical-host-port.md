@@ -723,6 +723,14 @@ gate and the release-pair gate, and before writing a one-shot `BootNext`. The
 known boot entry must be current and first in `BootOrder`; both active entries
 must point to their own UKI on the reviewed ESP; no `BootNext` may already be
 pending. The fallback path `EFI/BOOT/BOOTX64.EFI` must equal the known UKI.
+The verifier also compares each UEFI `HD(...)` entry's partition start and
+length with the kernel's sysfs geometry, converting Linux's 512-byte sector
+counts to the disk's logical block units. It rejects a duplicate ESP
+PARTUUID among kernel-visible partitions. A reflinked disk image carries its
+GPT partition GUIDs with it, so assign fresh GUIDs before attaching a clone
+beside its source or treating either one as a physical A/B target. The
+[geometry follow-up](../artifacts/physical-esp-geometry-20261027.md) records
+the live OVMF result and negative tests.
 The ESP must be vfat, mounted read-only at the exact supplied mountpoint,
 with a read-only superblock and no other mount of that filesystem in the
 verifier's namespace. Its mask must make UKIs root-only. A `rw` ESP, a
