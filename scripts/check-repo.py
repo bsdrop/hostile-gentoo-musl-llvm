@@ -40,6 +40,8 @@ SHELL_FILES = [
     "scripts/seal-recovery-bundle-btrfs.sh",
     "scripts/copy-recovery-bundle-crossfs.sh",
     "scripts/open-keyed-recovery-verity.sh",
+    "scripts/open-verified-root-probe.sh",
+    "scripts/verified-root-probe-pre-mount.sh",
     "scripts/finalize-keyed-home-migration.sh",
     "scripts/keyed-homectl.sh",
     "scripts/verify-keyed-home.sh",

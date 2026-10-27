@@ -787,10 +787,13 @@ A read-only Btrfs subvolume flag can also be cleared by a privileged writer;
 the [disposable slot experiment](../artifacts/btrfs-reflink-handoff-20261027.md)
 checks this boundary. Do not treat a Btrfs `Generation` field or a reflink as
 a signed root digest or a boot-time integrity check.
-The [verified-root direction](16-verified-root.md) and its
+The [verified-root direction](16-verified-root.md),
 [signed rescue image probe](../artifacts/verity-root-image-boot-probe-20261027.md)
-exercise dm-verity read-time rejection on a small ext4 image. They do not
-yet change the normal Btrfs root or close the physical handoff gap.
+and [LUKS-internal signed-initrd follow-up](../artifacts/verity-root-embedded-auto-20261027.md)
+exercise dm-verity read-time rejection on a small ext4 image. The follow-up
+binds the root hash to a signed UKI and runs a fail-closed pre-mount hook,
+but deliberately stops before normal root pivot. The normal Btrfs slots
+still have the physical handoff gap.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

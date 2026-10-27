@@ -1,0 +1,12 @@
+format=1
+luks_uuid=391b7412-33d0-4387-a894-960de0ccd888
+filesystem_uuid=8a1f76df-b194-4dc9-a884-f2bec8789d1c
+subvolume=@verity-probe-private
+data_file=root.ext4
+data_bytes=33554432
+hash_file=root.hash
+hash_bytes=266240
+hash_sha256=dfa486f376aefea3b68ccdd9387f951afa8ad5f03deacba83621ba212999a46a
+data_blocks=8192
+salt=cdf060717243c3ec41161c094fa4934db2ce361eb91ef45bd2aea5827cf75bcb
+root_hash=6fed90e6adbe790f49d303c1b844700e9a94a897f1357adfe350f2972fb4cbdd

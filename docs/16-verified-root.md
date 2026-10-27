@@ -8,6 +8,14 @@ root. The [signed rescue probe](../artifacts/verity-root-image-boot-probe-202610
 proved a small ext4 filesystem can be mounted and read through dm-verity,
 and that one changed byte makes the mount fail. It did not implement the
 normal-root boot path.
+The [follow-up signed initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)
+placed the data and tree inside the test LUKS2/Btrfs disk and bound their
+root hash to a signed UKI. A pre-mount hook opened the verified image
+automatically and stopped before pivot; both data corruption and tree
+corruption were rejected on disposable clones. The root image is still only
+a two-file fixture, so the ordinary A/B boots remain mutable.
+The `Probe-Verity-Auto.efi` artifact belongs only to the isolated VM trial.
+It stops in the initrd and must not be installed as a physical A/B boot entry.
 
 ## Trust path to build
 
@@ -43,11 +51,10 @@ profile can boot; the current PAMD5B normal kernel has dm-verity disabled.
 
 ## Decisions required before a physical trial
 
-- Choose and test a block layout. Candidate images and trees held as files
-  inside the unlocked Btrfs filesystem make reflink staging easy; the initrd
-  must authenticate their selected bytes through loop and dm-verity mappings
-  after mounting the containing filesystem. Dedicated block volumes reduce
-  file lookup complexity. Neither layout is implemented for the normal root.
+- Choose and test a production block layout. The probe demonstrates images
+  and trees held as private files inside unlocked Btrfs, with reflink staging
+  and read-only loop plus dm-verity mappings. Dedicated block volumes reduce
+  file lookup complexity. Neither layout boots a complete normal root yet.
 - Define an authenticated boot manifest with exact LUKS UUID, filesystem
   identity, slot, data size, block geometry, hash algorithm, salt, root hash,
   and release. Bind it to a normal signed UKI and reject missing, duplicate
@@ -71,6 +78,7 @@ profile can boot; the current PAMD5B normal kernel has dm-verity disabled.
 The image, its hash tree and any reflinked staging copy can share a device.
 dm-verity supplies read integrity when the trusted root hash is anchored in
 the signed boot path; it does not supply device-loss redundancy, update
-atomicity, or confidentiality by itself. The current probe placed the data
-and tree on **unencrypted attached test disks**, so even confidentiality of
-that small fixture remains untested.
+atomicity, or confidentiality by itself. The first probe used unencrypted
+attached disks; the follow-up kept those files inside the disposable LUKS2
+root. This is test encryption, not a full physical disk-loss or live-tamper
+result.
