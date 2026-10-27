@@ -105,3 +105,8 @@ not prove GPU or NIC function, Intel/NVIDIA variants, production key custody,
 a full file-level update audit, an actual physical host, or A/B automatic
 recovery. These must be completed before a production promotion gate can use
 the result.
+
+A [subsequent clone trial](physical-verity-efi-boot-binding-20261027.md)
+added the read-only current EFI entry, GPT ESP geometry and B UKI digest
+binding to this live checker. Its test-only ESP transport remains an open
+production boundary.

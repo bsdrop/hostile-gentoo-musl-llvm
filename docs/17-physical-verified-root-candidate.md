@@ -84,6 +84,20 @@ still needs complete content and policy audit, a signed or independently
 protected gate transport, production state and key enrollment, and an actual
 host A/B recovery transaction.
 
+The [EFI boot binding follow-up](../artifacts/physical-verity-efi-boot-binding-20261027.md)
+extends that same live gate. Supply `--esp` as an exclusively read-only
+mounted ESP, `--esp-device` as its direct by-id partition path, plus separately
+retained `--esp-partuuid`, `--boot-id` and `--uki-sha256`. The pinned boot ID
+must be the active `BootCurrent` entry selecting `\EFI\Gentoo\B.efi` on that
+exact GPT partition; the file must match the independent SHA-256. These
+arguments are required in addition to the manifest, command-line, kernel,
+firmware certificate and module pins. Mount the ESP with root-only
+permissions, for example `mount -t vfat -o ro,umask=0077 "$ESP_DEVICE" "$ESP"`,
+and inspect the live result from confined `sysadm_t`. A normal physical
+promotion still needs the strict separate ESP inventory and offline
+candidate checks. The EFI variables and ESP bytes are observed after boot,
+so this gate alone does not attest the precise UKI bytes executed earlier.
+
 The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
 the real host tools. The intact candidate passes; a changed data block, a
 changed tree byte, and an incorrect independently supplied manifest digest

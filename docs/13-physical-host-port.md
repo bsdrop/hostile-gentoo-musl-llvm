@@ -934,6 +934,12 @@ A later [read-only live service gate](../artifacts/physical-verity-live-boot-gat
 also passed in a confined postboot console session on the own-key NVMe clone,
 checking firmware anchors, dm-verity/LUKS, encrypted state, audit and signed
 modules. It does not close the physical host or A/B recovery boundary.
+A [follow-up EFI binding trial](../artifacts/physical-verity-efi-boot-binding-20261027.md)
+additionally checked the live `BootCurrent` entry's GPT ESP path, partition
+geometry and the exact pinned B UKI digest against an exclusively read-only
+ESP mount. The test-only gate bundle still lives on a mutable ESP, and the
+postboot comparison is not a cryptographic measurement of the bytes loaded
+earlier by firmware.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

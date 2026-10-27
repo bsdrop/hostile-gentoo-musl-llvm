@@ -49,6 +49,7 @@ def module(name: str, filename: str):
 
 CANDIDATE = module("physical_candidate", "verify-physical-verity-candidate.py")
 COMMON = module("normal_running_gate", "verify-physical-running-boot.py")
+ESP = module("physical_esp_gate", "verify-physical-esp-slot.py")
 
 
 def run(argv: list[str], label: str, timeout: int = 30) -> str:
@@ -149,7 +150,8 @@ def validate(args: argparse.Namespace, manifest: dict) -> None:
     if os.geteuid() != 0:
         raise LiveError("live boot gate requires root")
     for name in ("manifest_sha256", "cmdline_sha256", "config_sha256",
-                 "build_cert_sha256", "pk_sha256", "kek_sha256", "db_sha256"):
+                 "build_cert_sha256", "pk_sha256", "kek_sha256", "db_sha256",
+                 "uki_sha256"):
         if not HEX.fullmatch(getattr(args, name)):
             raise LiveError(f"independent {name} pin is malformed")
     for name in ("luks_uuid", "store_uuid", "root_uuid"):
@@ -161,6 +163,62 @@ def validate(args: argparse.Namespace, manifest: dict) -> None:
     if (args.luks_device.parent != Path("/dev/disk/by-id") or
             not args.luks_device.is_symlink()):
         raise LiveError("LUKS device must be one inventoried by-id symlink")
+    if (not UUID.fullmatch(args.esp_partuuid) or
+            not re.fullmatch(r"[0-9A-Fa-f]{4}", args.boot_id)):
+        raise LiveError("independent ESP PARTUUID or Boot#### pin is malformed")
+
+
+def check_current_boot_state(state: str, boot_id: str, partuuid: str,
+                             partition: str, geometry: tuple[int, int]) -> None:
+    """Require BootCurrent to select this ESP's B UKI, with no pending override."""
+    if (len(re.findall(r"^BootCurrent:", state, re.MULTILINE | re.IGNORECASE)) != 1 or
+            len(re.findall(r"^BootOrder:", state, re.MULTILINE | re.IGNORECASE)) != 1):
+        raise LiveError("UEFI BootCurrent or BootOrder field is missing or duplicated")
+    current = re.findall(r"^BootCurrent: ([0-9A-Fa-f]{4})$", state, re.MULTILINE)
+    order = re.findall(r"^BootOrder: ([0-9A-Fa-f]{4}(?:,[0-9A-Fa-f]{4})*)$",
+                       state, re.MULTILINE)
+    if len(current) != 1 or len(order) != 1 or re.search(
+            r"^BootNext:", state, re.MULTILINE | re.IGNORECASE):
+        raise LiveError("UEFI BootCurrent, BootOrder or BootNext differs")
+    selected = boot_id.upper()
+    ids = [item.upper() for item in order[0].split(",")]
+    if current[0].upper() != selected or ids.count(selected) != 1 or len(ids) != len(set(ids)):
+        raise LiveError("current UEFI boot ID is absent, duplicated or differs")
+    entries = re.findall(r"^Boot([0-9A-Fa-f]{4})(\*)?[ \t]+(.+)$", state, re.MULTILINE)
+    selected_entries = [(active, body) for entry_id, active, body in entries
+                        if entry_id.upper() == selected]
+    if len(selected_entries) != 1 or selected_entries[0][0] != "*":
+        raise LiveError("current UEFI boot entry is missing, inactive or duplicated")
+    body = selected_entries[0][1]
+    if len(re.findall(r"HD\(", body, re.IGNORECASE)) != 1:
+        raise LiveError("current UEFI boot entry has no unique GPT partition path")
+    path = r"\\EFI\\Gentoo\\B\.efi"
+    match = re.search(r"(?:^|[\s/])HD\((?P<part>[0-9]+),GPT,"
+                      r"(?P<uuid>[0-9a-fA-F-]{36}),"
+                      r"(?P<start>0x[0-9a-fA-F]{1,16}|[0-9]{1,20}),"
+                      r"(?P<size>0x[0-9a-fA-F]{1,16}|[0-9]{1,20})\)/"
+                      rf"(?:{path}|File\({path}\))$", body, re.IGNORECASE)
+    if (not match or match["part"] != partition or
+            match["uuid"].lower() != partuuid or
+            tuple(int(match[field], 16 if match[field].lower().startswith("0x") else 10)
+                  for field in ("start", "size")) != geometry):
+        raise LiveError("BootCurrent does not select the pinned ESP B UKI and GPT geometry")
+
+
+def check_esp_boot(args: argparse.Namespace) -> tuple:
+    topology = ESP.check_topology(args.esp, args.esp_device, args.esp_partuuid)
+    uki = args.esp / "EFI/Gentoo/B.efi"
+    for directory in (args.esp / "EFI", uki.parent):
+        info = directory.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or
+                info.st_mode & 0o077):
+            raise LiveError(f"unsafe ESP UKI directory: {directory}")
+    if ESP.file_sha256(uki) != args.uki_sha256:
+        raise LiveError("selected ESP UKI differs from independent SHA-256 pin")
+    state = run(["efibootmgr", "-v"], "current UEFI boot entry")
+    check_current_boot_state(state, args.boot_id, args.esp_partuuid,
+                             topology[2], topology[3])
+    return topology, state
 
 
 def check_verity_config(compressed: bytes, approved_sha256: str) -> str:
@@ -189,6 +247,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         cert_command += [f"--{name}-cert", str(getattr(args, f"{name}_cert")),
                          f"--{name}-sha256", getattr(args, f"{name}_sha256")]
     run(cert_command, "live own-key firmware anchors")
+    efi_before = check_esp_boot(args)
     if os.uname().release != args.release or common.read_proc(Path("/proc/1/comm"), 128).strip() != b"init":
         raise LiveError("running kernel release or OpenRC PID 1 differs")
     expected_cmdline = regular_bytes(args.cmdline, 16384)
@@ -309,6 +368,8 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
                           manifest, data_path, hash_path) !=
             (data_loop, hash_loop) or common.check_chain(chain_args, mount_record(STORE)["source"]) != chain_before):
         raise LiveError("verified root or encrypted storage chain changed during inspection")
+    if check_esp_boot(args) != efi_before:
+        raise LiveError("selected ESP, UKI or UEFI boot entry changed during inspection")
     return {"release": args.release, "manifest_sha256": args.manifest_sha256,
             "root_hash": manifest["root_hash"], "root_uuid": args.root_uuid,
             "luks_uuid": args.luks_uuid, "store_uuid": args.store_uuid,
@@ -316,7 +377,8 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
             "secureboot": "exact-pk-kek-db", "selinux": "strict-enforcing",
             "audit": audit, "state_mounts": mounts, "modules": "13-signed-in-tree",
             "hash_tree_sha256": tree_sha, "cmdline_sha256": args.cmdline_sha256,
-            "config_sha256": config_hash}
+            "config_sha256": config_hash, "boot_id": args.boot_id.upper(),
+            "esp_partuuid": args.esp_partuuid, "uki_sha256": args.uki_sha256}
 
 
 def main() -> int:
@@ -328,6 +390,11 @@ def main() -> int:
     parser.add_argument("--store-uuid", required=True)
     parser.add_argument("--root-uuid", required=True)
     parser.add_argument("--luks-device", type=Path, required=True)
+    parser.add_argument("--esp", type=Path, required=True)
+    parser.add_argument("--esp-device", type=Path, required=True)
+    parser.add_argument("--esp-partuuid", required=True)
+    parser.add_argument("--boot-id", required=True)
+    parser.add_argument("--uki-sha256", required=True)
     parser.add_argument("--cmdline", type=Path, required=True)
     parser.add_argument("--cmdline-sha256", required=True)
     parser.add_argument("--config-sha256", required=True)
@@ -340,6 +407,7 @@ def main() -> int:
     try:
         report = verify(args)
     except (LiveError, COMMON.BootError, CANDIDATE.CandidateError,
+            ESP.EspError, ESP.MountIsolationError,
             OSError, ValueError, KeyError, TypeError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1

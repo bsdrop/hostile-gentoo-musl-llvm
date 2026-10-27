@@ -6,6 +6,8 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,9 +16,61 @@ SPEC = importlib.util.spec_from_file_location(
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 HASH = "e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c"
+PARTUUID = "e1fe58c9-4732-4853-a083-894a9a2bf462"
+
+
+def boot_state(path=r"\EFI\Gentoo\B.efi", guid=PARTUUID):
+    return ("BootCurrent: 000A\nBootOrder: 0001,000A\n"
+            f"Boot000A* Gentoo physical B\tHD(1,GPT,{guid},0x800,0x7f000)/{path}\n"
+            "Boot0001* Gentoo A\tHD(1,GPT,aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee,"
+            "0x800,0x7f000)/\\EFI\\Gentoo\\A.efi\n")
 
 
 class LiveVerityTests(unittest.TestCase):
+    def test_current_boot_entry_binds_exact_esp_geometry_and_b_uki(self):
+        geometry = (0x800, 0x7f000)
+        MODULE.check_current_boot_state(boot_state(), "000a", PARTUUID, "1", geometry)
+        MODULE.check_current_boot_state(
+            boot_state(path=r"File(\EFI\Gentoo\B.efi)"), "000A", PARTUUID, "1", geometry)
+        bad = (
+            boot_state().replace("BootCurrent: 000A", "BootCurrent: 0001"),
+            boot_state() + "BootCurrent: malformed\n",
+            boot_state() + "BootOrder: malformed\n",
+            boot_state().replace("BootOrder: 0001,000A", "BootOrder: 0001,000A,000A"),
+            boot_state() + "BootNext: 0001\n",
+            boot_state().replace("Boot000A*", "Boot000A "),
+            boot_state() + boot_state().splitlines()[2] + "\n",
+            boot_state(path=r"\EFI\BOOT\BOOTX64.EFI"),
+            boot_state(path=r"\EFI\Gentoo\A.efi"),
+            boot_state(guid="00000000-0000-0000-0000-000000000000"),
+            boot_state().replace("HD(1,GPT", "HD(2,GPT", 1),
+            boot_state().replace("0x800,0x7f000", "0x801,0x7f000", 1),
+            boot_state().replace("0x800,0x7f000", "0x800,0x7e000", 1),
+            boot_state(path=r"File(\EFI\Gentoo\B.efi"),
+        )
+        for value in bad:
+            with self.subTest(value=value[-120:]), self.assertRaises(MODULE.LiveError):
+                MODULE.check_current_boot_state(value, "000A", PARTUUID, "1", geometry)
+
+    def test_esp_gate_rejects_wrong_uki_digest_even_with_matching_boot_entry(self):
+        args = SimpleNamespace(esp=Path("/run/reviewed-esp"),
+                               esp_device=Path("/dev/disk/by-id/nvme-review-part1"),
+                               esp_partuuid=PARTUUID, boot_id="000A",
+                               uki_sha256="a" * 64)
+        topology = ({"target": str(args.esp)}, (259, 1), "1", (0x800, 0x7f000), ("mount",))
+        directory = SimpleNamespace(st_mode=0o040700, st_uid=0)
+        with patch.object(MODULE.ESP, "check_topology", return_value=topology), \
+                patch.object(MODULE.Path, "lstat", return_value=directory), \
+                patch.object(MODULE.ESP, "file_sha256", return_value="b" * 64), \
+                patch.object(MODULE, "run", return_value=boot_state()):
+            with self.assertRaisesRegex(MODULE.LiveError, "UKI differs"):
+                MODULE.check_esp_boot(args)
+        with patch.object(MODULE.ESP, "check_topology", return_value=topology), \
+                patch.object(MODULE.Path, "lstat", return_value=directory), \
+                patch.object(MODULE.ESP, "file_sha256", return_value="a" * 64), \
+                patch.object(MODULE, "run", return_value=boot_state()):
+            self.assertEqual(MODULE.check_esp_boot(args), (topology, boot_state()))
+
     def test_gzip_embedded_verity_config_requires_builtins(self):
         raw = (ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly-verity-zstd.config").read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
