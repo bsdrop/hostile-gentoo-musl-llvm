@@ -296,8 +296,10 @@ def check_root(args: argparse.Namespace, release: str) -> bool:
 
 
 def verify(args: argparse.Namespace) -> dict[str, str]:
+    db_der_pin = getattr(args, "db_cert_der_sha256", None)
     if (not RELEASE.fullmatch(args.release) or not SHA256.fullmatch(args.uki_sha256)
             or not SHA256.fullmatch(args.db_cert_sha256) or
+            (db_der_pin is not None and not SHA256.fullmatch(db_der_pin)) or
             not UUID.fullmatch(args.luks_uuid) or not UUID.fullmatch(args.root_uuid)):
         raise PairError("release, digest or UUID input is malformed")
     if args.root_fs == "btrfs":
@@ -330,6 +332,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                    "--uname-file", str(export / "uname"),
                    "--luks-uuid", args.luks_uuid, "--root-uuid", args.root_uuid,
                    "--root-fs", args.root_fs]
+    if db_der_pin is not None:
+        uki_command.extend(("--cert-der-sha256", db_der_pin))
     if args.root_subvol:
         uki_command.extend(("--root-subvol", args.root_subvol))
     report = json.loads(run(uki_command, "signed UKI gate"))
@@ -339,6 +343,7 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
     if topology is not None and check_topology(args) != topology:
         raise PairError("root mount or LUKS device changed during verification")
     return {"release": args.release, "uki_sha256": report["uki_sha256"],
+            "db_cert_der_sha256": report["db_cert_der_sha256"],
             "root_uuid": args.root_uuid, "root_subvol": args.root_subvol or "",
             "modules": "signed" if modular else "disabled",
             "topology": "mounted-luks2-ro" if topology is not None else "file-only"}
@@ -350,6 +355,8 @@ def main() -> int:
     parser.add_argument("--uki-sha256", required=True)
     parser.add_argument("--db-cert", type=Path, required=True)
     parser.add_argument("--db-cert-sha256", required=True, help="SHA-256 of PEM file bytes")
+    parser.add_argument("--db-cert-der-sha256",
+                        help="independent DER SHA-256 shared with the enrolled firmware db gate")
     parser.add_argument("--export-dir", type=Path, required=True)
     parser.add_argument("--root-tree", type=Path, required=True)
     parser.add_argument("--file-only", action="store_true",

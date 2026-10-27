@@ -35,3 +35,6 @@ disk, run the physical kernel-config and PCI-alias gates, and re-run this
 verifier on the **ESP copy** before trial boot. The gate cannot prove device
 firmware support, UEFI key enrollment, LUKS prompt input, or anti-rollback
 state. No VM, ESP or block device was modified for this trial.
+The [later enrolled-db DER bridge](db-enrollment-bridge-20261027.md)
+additionally identifies the one PEM certificate by its DER digest, so a
+physical postcopy run can use the same pin as the firmware db gate.

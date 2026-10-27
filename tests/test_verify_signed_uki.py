@@ -1,6 +1,10 @@
 """The postcopy UKI gate must reject boot-policy bypasses and split identities."""
 
 import importlib.util
+import hashlib
+import ssl
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -64,6 +68,22 @@ class SignedUkiPolicyTests(unittest.TestCase):
             "__ROOT_UUID__", ROOT_UUID)
         with self.assertRaisesRegex(MODULE.UkiError, "root subvolume differs"):
             MODULE.check_cmdline(btrfs.encode(), LUKS, ROOT_UUID, "btrfs", "@B")
+
+    def test_one_db_certificate_binds_pem_and_der_identities(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            key = Path(temporary) / "db.key"
+            cert = Path(temporary) / "db.crt"
+            subprocess.run(("openssl", "req", "-x509", "-newkey", "ec",
+                            "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                            "-keyout", str(key), "-out", str(cert), "-days", "1",
+                            "-subj", "/CN=reviewed-db"), check=True, capture_output=True)
+            pem = cert.read_bytes()
+            expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem.decode())).hexdigest()
+            self.assertEqual(MODULE.cert_der_sha256(pem), expected)
+            for changed in (pem + pem, pem + b"unreviewed trailer\n", b"not a PEM cert\n"):
+                with self.subTest(changed=changed[-30:]), self.assertRaisesRegex(
+                        MODULE.UkiError, "one PEM X.509 certificate"):
+                    MODULE.cert_der_sha256(changed)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import stat
 import subprocess
 import sys
@@ -26,6 +27,8 @@ LIMITS = {"uki": 512 * 1024 * 1024, "cert": 16 * 1024,
 SECTIONS = {"kernel": "linux", "initrd": "initrd", "cmdline": "cmdline",
             "osrel": "osrel", "uname": "uname"}
 HEX = re.compile(r"[0-9a-f]{64}\Z")
+SINGLE_PEM = re.compile(r"\s*-----BEGIN CERTIFICATE-----\s+([A-Za-z0-9+/=\s]+)"
+                        r"-----END CERTIFICATE-----\s*\Z")
 RELEASE = re.compile(rb"[A-Za-z0-9._+-]+-strict\n?\Z")
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 ROOT_SUBVOL = re.compile(r"@[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
@@ -89,6 +92,20 @@ def hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def cert_der_sha256(data: bytes) -> str:
+    """Identify the one X.509 certificate that must match the enrolled db."""
+    try:
+        pem = data.decode("ascii")
+        if not SINGLE_PEM.fullmatch(pem):
+            raise ValueError("expected exactly one PEM X.509 certificate")
+        der = ssl.PEM_cert_to_DER_cert(pem)
+    except (UnicodeError, ValueError) as error:
+        raise UkiError(f"db certificate is not one PEM X.509 certificate: {error}") from error
+    if not der:
+        raise UkiError("db certificate has an empty DER value")
+    return hashlib.sha256(der).hexdigest()
+
+
 def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
                   root_fs: str, root_subvol: str | None) -> None:
     if not UUID.fullmatch(expected_luks) or not UUID.fullmatch(expected_root):
@@ -145,6 +162,8 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
 def verify(args: argparse.Namespace) -> dict[str, str]:
     if not HEX.fullmatch(args.cert_sha256) or not HEX.fullmatch(args.uki_sha256):
         raise UkiError("UKI and certificate pins must be 64 lowercase SHA-256 hex digits")
+    if args.cert_der_sha256 is not None and not HEX.fullmatch(args.cert_der_sha256):
+        raise UkiError("enrolled db DER pin must be 64 lowercase SHA-256 hex digits")
     with tempfile.TemporaryDirectory(prefix="gentooshit-uki-") as temporary:
         work = Path(temporary)
         input_dir = work / "inputs"
@@ -161,6 +180,9 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
             raise UkiError("signed UKI differs from the independent SHA-256 pin")
         if hashes["cert"] != args.cert_sha256:
             raise UkiError("db certificate differs from the independent SHA-256 pin")
+        der_sha256 = cert_der_sha256((input_dir / "cert").read_bytes())
+        if args.cert_der_sha256 is not None and der_sha256 != args.cert_der_sha256:
+            raise UkiError("db certificate DER differs from the enrolled db pin")
         hashes.update({name: snapshot(inputs[name], input_dir / name, LIMITS[name], name)
                        for name in ("kernel", "config", "initrd", "cmdline", "osrel", "uname")})
         release_data = (input_dir / "uname").read_bytes()
@@ -189,6 +211,7 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         if hash_file(input_dir / "uki") != hashes["uki"]:
             raise UkiError("signed UKI snapshot changed during inspection")
         return {"uki_sha256": hashes["uki"], "db_cert_sha256": hashes["cert"],
+                "db_cert_der_sha256": der_sha256,
                 "kernel_config_sha256": hashes["config"],
                 "release": release_data.decode("ascii").rstrip("\n")}
 
@@ -201,6 +224,8 @@ def main() -> int:
     parser.add_argument("--uname-file", type=Path, required=True)
     parser.add_argument("--cert-sha256", required=True,
                         help="db.crt SHA-256 retained outside the candidate disk")
+    parser.add_argument("--cert-der-sha256",
+                        help="independent DER SHA-256 also used for the enrolled firmware db")
     parser.add_argument("--uki-sha256", required=True,
                         help="signed UKI SHA-256 retained outside the target ESP")
     parser.add_argument("--luks-uuid", required=True,

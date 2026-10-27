@@ -611,8 +611,10 @@ requires `--physical-only`, rejects the VM test key directory and its copied tes
 verifies the db certificate against the independently recorded **DER** digest also used by
 the efivarfs gate, and
 requires a resolved config with only the selected modular Kconfig symbols. The existing
-`verify-signed-uki.py --cert-sha256` instead pins the **PEM file bytes**; record both
-digest forms without confusing them. Verify the installed module paths, signatures,
+`verify-signed-uki.py --cert-sha256` pins the **PEM file bytes**;
+`--cert-der-sha256` additionally binds that one PEM certificate to the
+independently reviewed DER digest used by the efivarfs gate. Supply both for
+a physical candidate. Verify the installed module paths, signatures,
 firmware files and the postcopy signed UKI with the separate gates before setting
 BootNext. The [builder trial](../artifacts/physical-uki-export-signer-20261027.md) covers
 profile rejection and VM compatibility; it is not a signed physical-host boot. This
@@ -622,10 +624,11 @@ run the read-only [signed UKI verifier](../scripts/verify-signed-uki.py):
 
 ```sh
 scripts/verify-signed-uki.py \
-  --uki "$ESP/EFI/Gentoo/A.efi" --uki-sha256 "$REVIEWED_UKI_SHA256" \
-  --cert "$DB_CERT" --cert-sha256 "$REVIEWED_DB_CERT_SHA256" \
+  --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
+  --cert "$DB_CERT" --cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
+  --cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
   --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
-  --root-fs btrfs --root-subvol @A \
+  --root-fs btrfs --root-subvol @B \
   --kernel "$EXPORT/kernel" --config "$EXPORT/kernel.config" \
   --initrd "$EXPORT/initramfs.img" --cmdline "$EXPORT/boot.cmdline" \
   --os-release "$EXPORT/os-release" --uname-file "$EXPORT/uname"
@@ -656,6 +659,7 @@ while signing):
 python3 scripts/verify-release-pair.py \
   --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
   --db-cert "$DB_CERT" --db-cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
+  --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
   --export-dir "$EXPORT" --root-tree "$MOUNTED_B_ROOT" \
   --mapper-device "$TARGET_ROOT_MAPPER" \
   --luks-device "$STABLE_LUKS_PARTITION_BY_ID" \
@@ -668,7 +672,10 @@ python3 scripts/verify-release-pair.py \
 
 All pins and the release must come from a record held outside the candidate
 root and ESP. For a module-free kernel, omit the module allowlist and build
-certificate pin. The physical gate requires `--root-tree` to be an exact
+certificate pin. Use the **same** reviewed db DER digest for the firmware,
+builder, postcopy UKI and release-pair checks. The [DER bridge trial](../artifacts/db-enrollment-bridge-20261027.md)
+accepted the preserved own-key VM UKI and rejected a wrong DER pin; this is
+not a physical enrollment result. The physical gate requires `--root-tree` to be an exact
 **read-only mountpoint** of the selected ext4 root or Btrfs subvolume. It checks
 the mount source against the supplied `/dev/mapper/NAME`, the mapper's LUKS2
 UUID and sole underlying `/dev/disk/by-id/` device through device-mapper sysfs,
@@ -751,6 +758,26 @@ the ESP genuinely read-only. A separately booted rescue medium has a
 different `BootCurrent` and cannot pass this exact gate; independent rescue
 validation needs a separately reviewed boot-identity policy. The gate does
 not write NVRAM or prove that physical firmware actually followed the entry.
+
+### Two boot environments before a physical trial
+
+For Btrfs A/B slots on one filesystem, the release-pair gate needs a trusted
+rescue boot: a running A mount would be another mount of the same filesystem
+and fail its isolation check. Keep B mounted once with a read-only superblock,
+and verify its UKI and installed release against the independent pins. The
+ESP gate instead requires `BootCurrent` to name known A, so reboot the
+verified A slot, leave B unmounted, remount the ESP genuinely read-only, and
+run the firmware, postcopy UKI and ESP checks with **the same UKI and db
+pins**. Compare the recorded release-pair and ESP results before any
+BootNext write.
+
+These are two separate trust observations, not an atomic update. Between
+them, a privileged writer can change the Btrfs root or raw block device;
+the current gates do not seal B across the reboot. A physical rollout needs
+an independently verifiable immutable B generation or equivalent block
+integrity and a tested rollback protocol. The [read-only ESP clone trial](../artifacts/read-only-esp-full-gate-20261027.md)
+proves the second phase on OVMF, while the [offline release fixture](../artifacts/offline-release-pair-20261027.md)
+proves the first gate's code path. Neither is a physical update transaction.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

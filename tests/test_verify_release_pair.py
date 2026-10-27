@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,33 @@ LUKS_UUID = "506514ef-8692-449b-9ee6-6d6114f2160e"
 
 
 class RootReleaseTests(unittest.TestCase):
+    def test_enrolled_db_der_pin_reaches_signed_uki_gate(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            export = Path(temporary) / "export"
+            export.mkdir()
+            (export / "uname").write_text(RELEASE + "\n")
+            args = argparse.Namespace(release=RELEASE, uki_sha256="0" * 64,
+                                      db_cert_sha256="1" * 64,
+                                      db_cert_der_sha256="2" * 64,
+                                      luks_uuid=LUKS_UUID, root_uuid=UUID,
+                                      root_fs="ext4", root_subvol=None,
+                                      file_only=True, mapper_device=None,
+                                      luks_device=None, export_dir=export,
+                                      root_tree=Path(temporary), uki=Path("/reviewed/B.efi"),
+                                      db_cert=Path("/reviewed/db.crt"))
+            signed = {"release": RELEASE, "uki_sha256": args.uki_sha256,
+                      "db_cert_der_sha256": args.db_cert_der_sha256}
+            with patch.object(MODULE, "run", return_value=json.dumps(signed)) as command, \
+                    patch.object(MODULE, "check_root", return_value=False):
+                report = MODULE.verify(args)
+            argv = command.call_args.args[0]
+            self.assertEqual(argv[argv.index("--cert-der-sha256") + 1],
+                             args.db_cert_der_sha256)
+            self.assertEqual(report["db_cert_der_sha256"], args.db_cert_der_sha256)
+            args.db_cert_der_sha256 = "invalid"
+            with self.assertRaisesRegex(MODULE.PairError, "malformed"):
+                MODULE.verify(args)
+
     def test_production_mount_rejects_nested_filesystem_overlays(self):
         root = Path("/mnt/target")
         with patch.object(MODULE, "run", return_value=(

@@ -113,3 +113,6 @@ mounts of that filesystem in the verifier's namespace. It now **rejects the
 read-only bind arrangement above**, so the historical pass is not a current
 production-mode positive result. The signed UKI, root-content and module
 checks from that run remain evidence for those components.
+The [later DER bridge](db-enrollment-bridge-20261027.md) lets a physical
+release-pair invocation carry the same enrolled-db DER pin as the firmware
+and postcopy UKI checks.
