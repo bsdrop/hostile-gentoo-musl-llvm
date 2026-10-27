@@ -84,7 +84,9 @@ no reference to this text, then file that.
   init. A [follow-up service boot](artifacts/verified-root-service-boot-20261027.md)
   separated encrypted writable state, reached OpenRC with SELinux Enforcing,
   activated encrypted swap and dynamic DNS, and rejected missing state before
-  pivot. This remains a VM trial; the physical update path is unfinished.
+  pivot. An [initrd approval gate](artifacts/verified-root-initrd-approval-20261027.md)
+  now rejects unreviewed boot hooks before signing. This remains a VM trial;
+  the physical update path is unfinished.
 - A physical-host port plan with read-only hardware inventory and separate Intel, AMD, Nouveau,
   and glibc/NVIDIA driver paths. The physical install remains untested
   ([docs/13-physical-host-port.md](docs/13-physical-host-port.md)).

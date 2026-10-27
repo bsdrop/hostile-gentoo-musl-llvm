@@ -195,9 +195,17 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         release_data = (input_dir / "uname").read_bytes()
         if not RELEASE.fullmatch(release_data):
             raise UkiError("reviewed kernel release is malformed")
+        trial_profile = ("service-v1" if args.verified_root_service_trial else
+                         "full-v1" if args.verified_root_trial else None)
         check_cmdline((input_dir / "cmdline").read_bytes(), args.luks_uuid,
                       args.root_uuid, args.root_fs, args.root_subvol,
-                      args.verified_root_trial)
+                      trial_profile is not None)
+        if trial_profile is not None:
+            run([sys.executable, str(ROOT / "scripts/verify-verified-root-initrd.py"),
+                 "--initrd", str(input_dir / "initrd"), "--profile", trial_profile,
+                 "--luks-uuid", args.luks_uuid,
+                 "--filesystem-uuid", args.root_uuid],
+                "reviewed verified-root initrd")
         run(["sbverify", "--cert", str(input_dir / "cert"), str(input_dir / "uki")],
             "UKI PE signature")
         sections = [f"--dump-section=.{section}={section_dir / section}"
@@ -242,8 +250,11 @@ def main() -> int:
                         help="independently inventoried root filesystem UUID")
     parser.add_argument("--root-fs", choices=("ext4", "btrfs"), required=True)
     parser.add_argument("--root-subvol", help="required for Btrfs: expected direct @NAME slot")
-    parser.add_argument("--verified-root-trial", action="store_true",
-                        help="trial UKI: Btrfs image store with an intentionally invalid ext4 root fallback")
+    trial = parser.add_mutually_exclusive_group()
+    trial.add_argument("--verified-root-trial", action="store_true",
+                       help="approved full-v1 pre-pivot VM trial")
+    trial.add_argument("--verified-root-service-trial", action="store_true",
+                       help="approved service-v1 VM trial with encrypted writable state")
     args = parser.parse_args()
     try:
         report = verify(args)

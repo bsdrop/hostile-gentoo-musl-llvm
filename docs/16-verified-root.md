@@ -75,6 +75,22 @@ store did not mount as `/sysroot`. The [trial signing gate](../scripts/build-exp
 and [independent UKI verifier](../scripts/verify-signed-uki.py) require this
 fixed fail-closed command line. This profile is VM-only.
 
+The [initrd approval gate](../scripts/verify-verified-root-initrd.py) now
+runs in both the host signer and the independent postcopy UKI verifier.
+`--verified-root-trial` selects the pinned `full-v1` initrd;
+`--verified-root-service-trial` selects `service-v1`. The
+[approval record](../config/verified-root/approved-initrds.json) pins the
+complete compressed archive and the hashes and modes of the manifest,
+opener, SELinux loader and boot hooks, and requires root ownership. It parses
+the bounded zstd/newc archive, rejects duplicate or unsafe paths, compares
+the embedded manifest with this repository and the signed storage UUIDs,
+and checks the
+service hooks against the reviewed source files. A rebuilt initrd needs an
+explicitly reviewed new approval record before signing. The
+[negative signing trial](../artifacts/verified-root-initrd-approval-20261027.md)
+confirmed that the no-hook image and a wrong profile no longer produce a
+UKI. These are two VM approvals, not a physical-host signing profile.
+
 ## Decisions required before a physical trial
 
 - Choose and test a production block layout. The full trial mounted a
