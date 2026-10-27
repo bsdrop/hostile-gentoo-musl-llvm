@@ -16,6 +16,38 @@ and sections. The UKI SHA-256 is
 `9ce99ebcfb680d72f55ce70af372cc2cbb76a3440ad2f658b68bc7ea3aea88e4`.
 It did not replace either installed A/B UKI.
 
+For this V1 trial, the private dracut overlay contained the executable
+`scripts/open-keyed-recovery-verity.sh` at
+`usr/bin/open-keyed-recovery-verity.sh` and these four public files under
+`etc/gentooshit-recovery-keyed/`:
+
+| Overlay name | Reviewed repository input |
+| --- | --- |
+| `VERITY-METADATA.json` | `config/backup/keyed-verity-20261027.meta.json` |
+| `SHA256SUMS` | `config/backup/keyed-verity-20261027.SHA256SUMS` |
+| `SHA256SUMS.ed25519` | `config/backup/keyed-verity-20261027.SHA256SUMS.ed25519` |
+| `recovery-ed25519.pub.pem` | `config/backup/recovery-ed25519.pub.pem` |
+
+With that overlay already transferred to the Gentoo builder, the exact
+initramfs additions were:
+
+```sh
+release=7.3.0-gentoo-u20261026V1-strict
+dracut --no-hostonly --add 'crypt selinux btrfs' --omit 'systemd resume' \
+  --include "$PRIVATE_OVERLAY" / \
+  --install '/usr/bin/bash /usr/bin/openssl /usr/bin/veritysetup /usr/bin/sha256sum /usr/bin/head /usr/bin/stat /usr/bin/blockdev /usr/bin/readlink /usr/bin/cut /usr/bin/grep /usr/bin/mkfs.btrfs /usr/bin/getfattr /usr/bin/cryptsetup /usr/bin/btrfs /usr/bin/mount /usr/bin/umount /usr/bin/mkdir /usr/bin/cat /usr/bin/chmod /usr/bin/rm /usr/bin/sync' \
+  "$PRIVATE_INITRAMFS" "$release"
+```
+
+The host exported that initramfs alongside the V1 kernel, embedded kernel
+config, reviewed Btrfs command line, OS release and uname in a private
+six-input manifest. It then ran
+`scripts/build-exported-uki.sh --export-dir "$EXPORT" --output "$UKI" --root-fs btrfs --root-subvol @restored --rescue-pre-mount`.
+The `@restored` command line belongs to this throwaway V1 root clone; a
+physical destination needs its own reviewed root UUID, subvolume and
+separately signed UKI. The initramfs inventory contained the public recovery
+key and detached signature, with no Secure Boot or SSH private key.
+
 The VM used a same-filesystem reflink of a **stopped** V1 rescue root. That
 clone initially shared all 20.32 GiB of root-image extents with its source
 and had 0 B exclusive. A separate reflinked OVMF varstore passed the
@@ -47,6 +79,10 @@ preserved outside the repository in an owner-only host state directory for
 the cold-boot check; SHA-256
 `75620aa638e609dc4b8858a1b34b6dab6d501f9b162bb4058f06bd6293f05a69`.
 Neither the key nor a key disk was embedded in the UKI.
+The trial key is in
+`$HOME/.local/state/gentooshit-validation/keyed-verity-receive-20261027.key`
+(0600); its 512-byte cold-boot presentation file is alongside it, also
+0600. Those are disposable destination secrets, never source unlock keys.
 
 The new Btrfs top level was mounted `nosuid,nodev,noexec` and empty. The
 receiver read only the authenticated mappings, stopping at each Btrfs
