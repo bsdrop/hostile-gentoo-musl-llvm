@@ -564,6 +564,28 @@ reboot**. Never copy the VM's test keys or its `OVMF_VARS.fd` to physical firmwa
 UKI and LUKS construction can be adapted only after the storage and input path works from an
 independent rescue environment. Verify the full boot chain, unlock prompt, root mapping, swap,
 SSH host key, strict SELinux domains, GPU, audio, network, suspend, and recovery on that machine.
+After enrollment and the reboot, run the **read-only**
+[`verify-physical-secureboot.py`](../scripts/verify-physical-secureboot.py) gate on the target
+machine. Supply that machine's three **public** certificates and independently reviewed SHA-256
+digests of their DER encoding. The digests must come from an independent record, not from the
+firmware being checked. For each certificate, derive the digest with
+`openssl x509 -in PK.crt -outform DER | sha256sum` (substitute KEK and db). For example:
+
+```sh
+python3 scripts/verify-physical-secureboot.py \
+  --pk-cert "$PHYSICAL_PK_CERT" --pk-sha256 "$REVIEWED_PK_DER_SHA256" \
+  --kek-cert "$PHYSICAL_KEK_CERT" --kek-sha256 "$REVIEWED_KEK_DER_SHA256" \
+  --db-cert "$PHYSICAL_DB_CERT" --db-sha256 "$REVIEWED_DB_DER_SHA256"
+```
+
+The gate checks active Secure Boot, SetupMode, AuditMode when present, and one exact X.509
+certificate each in PK, KEK and db. It rejects extra allowlisted certificates or hashes, and
+checks that variables remain stable across two reads. It does not write efivarfs. The dbx is a
+revocation list, so the gate does not require the VM's dummy dbx entry or reject ordinary
+revocations. It does not prove firmware enforcement, option-ROM policy, actual UKI execution,
+LUKS unlock or recovery; test these separately on the hardware. A root-compromised running OS
+can spoof its own efivarfs view. The [synthetic fixture and present-host negative
+run](../artifacts/physical-secureboot-readonly-gate-20261027.md) are not a physical own-key boot.
 Before publishing a normal UKI, and again against the file copied to the ESP,
 run the read-only [signed UKI verifier](../scripts/verify-signed-uki.py):
 
