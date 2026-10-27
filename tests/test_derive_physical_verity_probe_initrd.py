@@ -11,7 +11,7 @@ from tests.test_verify_physical_initrd import entry
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
-    "derive_physical_probe", ROOT / "scripts/derive-physical-verity-probe-initrd.py")
+    "derive_physical_probe", ROOT / "scripts/derive-physical-verity-initrd.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
@@ -32,6 +32,7 @@ class PhysicalProbeDerivationTests(unittest.TestCase):
         result, report = MODULE.derive(base, tools, b"signed manifest\n")
         members = MODULE.parse_newc(result)
         self.assertEqual(report["added_members"], 9)
+        self.assertEqual(report["profile"], "pre-pivot-probe")
         self.assertIn("usr/bin/open-physical-verity-root.sh", members)
         self.assertIn("usr/bin/veritysetup", members)
         self.assertNotIn("var/lib/dracut/hooks/pre-mount/99-mount-virtfs.sh", members)
@@ -42,6 +43,10 @@ class PhysicalProbeDerivationTests(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.DeriveError, "different shared library"):
             MODULE.derive(base, tools.replace(b"loader", b"broken", 1),
                           b"signed manifest\n")
+        service, service_report = MODULE.derive(base, tools, b"signed manifest\n", True)
+        self.assertEqual(service_report["profile"], "service-trial")
+        self.assertIn("usr/bin/mount-physical-verity-state-service.sh",
+                      MODULE.parse_newc(service))
 
 
 if __name__ == "__main__":

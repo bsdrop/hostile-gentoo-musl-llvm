@@ -62,6 +62,8 @@ class SignedUkiPolicyTests(unittest.TestCase):
         trial = trial.replace("__LUKS_UUID__", LUKS).replace("__ROOT_UUID__", ROOT_UUID)
         MODULE.check_cmdline(trial.encode(), LUKS, ROOT_UUID, "ext4", None,
                              physical_verity_probe=True)
+        MODULE.check_cmdline(trial.encode(), LUKS, ROOT_UUID, "ext4", None,
+                             physical_verity_service_trial=True)
         for changed in (trial.replace("rootflags=noload", "rootflags=ro"),
                         trial.replace("debugfs=off", "debugfs=on")):
             with self.subTest(changed=changed[-70:]), self.assertRaises(MODULE.UkiError):

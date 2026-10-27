@@ -70,13 +70,16 @@ another mount namespace changing the Btrfs filesystem after inspection.
 It does not inspect SELinux labels or
 the contents of the ext4 root, stage an A/B update, or sign a UKI. The normal
 physical signer and initrd gate still reject verified-root hooks. A distinct
-[`--physical-verity-probe`](../scripts/build-exported-uki.sh) path now binds
-this manifest to a signed physical-only UKI and reaches dm-verity and strict
+[`--physical-verity-probe`](../scripts/build-exported-uki.sh) path binds this
+manifest to a signed physical-only UKI and reaches dm-verity and strict
 SELinux [before pivot](../artifacts/physical-verity-own-key-nvme-probe-20261027.md).
-That probe stops before normal init. A physical release still needs complete
-content and policy audit, a service-boot initrd with separately scoped
-writable state, a full signed-UKI/postboot gate, and an actual host A/B
-recovery transaction.
+That probe stops before normal init. A separate
+[`--physical-verity-service-trial`](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
+reached OpenRC login with encrypted writable state, and a missing resolver
+file stopped before pivot. It still uses a fixed disposable VM state layout.
+A physical release needs complete content and policy audit, a live postboot
+gate, production state and key enrollment, and an actual host A/B recovery
+transaction.
 
 The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
 the real host tools. The intact candidate passes; a changed data block, a

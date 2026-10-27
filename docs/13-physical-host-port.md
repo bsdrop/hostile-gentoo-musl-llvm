@@ -925,6 +925,11 @@ used a separately pinned `physical-file-v1` manifest, physical-only kernel,
 signed initrd and UKI to reach dm-verity ext4 with strict SELinux Enforcing.
 The deliberately stopping probe is a boot-path experiment; it does not make
 the physical A/B service release or recovery transaction complete.
+A separate [own-key NVMe service trial](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
+then reached OpenRC login on a newly sealed physical-module B image and
+rejected a missing encrypted resolver state file before pivot. Its state
+layout and keys remain VM-only, and the real-host update and rollback gates
+are still open.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

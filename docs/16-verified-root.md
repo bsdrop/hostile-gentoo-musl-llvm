@@ -184,6 +184,14 @@ did bind the manifest to a separately pinned initrd and signed UKI. It reached
 read-only dm-verity ext4 and strict SELinux Enforcing before pivot; a distinct
 signed wrong-root-hash boot was rejected by the opener. The probe intentionally
 stops before normal init and does not approve a physical service release.
+A later [physical service trial](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
+reflinked the stopped encrypted VM image, staged the matching physical kernel
+modules and a distinct ext4 UUID, sealed a new root hash and signed a separate
+own-key UKI. It reached OpenRC login from read-only dm-verity root with
+encrypted `/var` and `/home`, tmpfs `/tmp`, and a checked resolver bind.
+Removing the resolver file only in another encrypted-state clone was rejected
+before pivot. This remains a disposable VM-state layout, and no physical-host
+service release or postboot verified-root gate has passed.
 
 The VM trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

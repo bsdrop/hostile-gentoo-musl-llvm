@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive a physical dm-verity pre-pivot probe from two independently pinned initrds.
+"""Derive a physical dm-verity probe or service trial from pinned initrds.
 
 Only four userland tools are copied from the reviewed VM trial archive. Their
 shared libraries must already match the physical base byte-for-byte. No VM
@@ -32,6 +32,17 @@ ADDED = {
         ROOT / "scripts/physical-verity/pre-mount.sh",
     "var/lib/dracut/hooks/pre-pivot/99-gentooshit-physical-verity.sh":
         ROOT / "scripts/physical-verity/pre-pivot-probe.sh",
+}
+SERVICE_ADDED = {
+    **ADDED,
+    "var/lib/dracut/hooks/pre-pivot/99-gentooshit-physical-verity.sh":
+        ROOT / "scripts/physical-verity/pre-pivot-service.sh",
+    "usr/bin/prepare-physical-verity-resolver-service.sh":
+        ROOT / "scripts/physical-verity/prepare-resolver-service.sh",
+    "usr/bin/mount-physical-verity-state-service.sh":
+        ROOT / "scripts/physical-verity/mount-state-service.sh",
+    "var/lib/dracut/hooks/pre-pivot/40-gentooshit-physical-resolver.sh":
+        ROOT / "scripts/physical-verity/resolver-pre-pivot-service.sh",
 }
 
 
@@ -68,10 +79,12 @@ def entry(name: str, content: bytes, mode: int, inode: int, nlink: int = 1) -> b
     return payload + b"\0" * (-len(payload) % 4)
 
 
-def derive(base: bytes, tools: bytes, manifest: bytes) -> tuple[bytes, dict]:
+def derive(base: bytes, tools: bytes, manifest: bytes,
+           service_trial: bool = False) -> tuple[bytes, dict]:
     base_members = parse_newc(base)
     tool_members = parse_newc(tools)
-    selected = {ADDED_DIR, *ADDED, *TOOLS}
+    added = SERVICE_ADDED if service_trial else ADDED
+    selected = {ADDED_DIR, *added, *TOOLS}
     if selected & base_members.keys():
         raise DeriveError("physical base already contains a probe or selected tool")
     for path, member in tool_members.items():
@@ -84,7 +97,7 @@ def derive(base: bytes, tools: bytes, manifest: bytes) -> tuple[bytes, dict]:
                     tools[member.offset:member.offset + member.size]):
                 raise DeriveError(f"tool archive needs a missing or different shared library: {path}")
     additions = [(ADDED_DIR, b"", stat.S_IFDIR | 0o700, 2)]
-    for path, source in ADDED.items():
+    for path, source in added.items():
         data = manifest if source is None else source.read_bytes()
         mode = 0o600 if source is None else 0o755
         additions.append((path, data, stat.S_IFREG | mode, 1))
@@ -110,7 +123,8 @@ def derive(base: bytes, tools: bytes, manifest: bytes) -> tuple[bytes, dict]:
                 base[member.offset:member.offset + member.size] !=
                 result[other.offset:other.offset + other.size]):
             raise DeriveError(f"unselected base member changed: {path}")
-    return result, {"base_members": len(base_members), "derived_members": len(after),
+    return result, {"profile": "service-trial" if service_trial else "pre-pivot-probe",
+                    "base_members": len(base_members), "derived_members": len(after),
                     "added_members": len(selected),
                     "tool_sha256": {name: sha(after_payload(result, after[name])) for name in TOOLS}}
 
@@ -126,6 +140,8 @@ def main() -> int:
     parser.add_argument("--base-sha256", required=True)
     parser.add_argument("--tools-sha256", required=True)
     parser.add_argument("--manifest-sha256", required=True)
+    parser.add_argument("--service-trial", action="store_true",
+                        help="mount the reviewed encrypted state and enter normal OpenRC")
     args = parser.parse_args()
     try:
         for name in ("base", "tools", "manifest"):
@@ -142,9 +158,12 @@ def main() -> int:
         spec.loader.exec_module(candidate)
         try:
             manifest, _ = candidate.read_manifest(args.manifest)
-            candidate.parse_manifest(manifest)
+            values = candidate.parse_manifest(manifest)
         except candidate.CandidateError as error:
             raise DeriveError(f"physical manifest is malformed: {error}") from error
+        if args.service_trial and (values["slot"] != "B" or
+                                   values["subvolume"] != "@physical-service-B"):
+            raise DeriveError("physical service trial requires the reviewed B slot")
         if (sha(base_bytes) != args.base_sha256 or
                 sha(tool_bytes) != args.tools_sha256 or
                 sha(manifest) != args.manifest_sha256):
@@ -157,7 +176,7 @@ def main() -> int:
             raise DeriveError("base initrd fails the normal physical Btrfs policy")
         base = decompress_zstd(base_bytes)
         tools = decompress_zstd(tool_bytes)
-        expanded, report = derive(base, tools, manifest)
+        expanded, report = derive(base, tools, manifest, args.service_trial)
         compressed = subprocess.run(["zstd", "-q", "-T1", "-3", "-c"],
                                     input=expanded, capture_output=True, check=False)
         if compressed.returncode or not 0 < len(compressed.stdout) <= MAX_COMPRESSED:

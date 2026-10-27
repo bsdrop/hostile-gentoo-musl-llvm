@@ -46,6 +46,44 @@ def archive(*, extra=(), modules=MODULES, omitted=(), device_overrides=None):
 
 class PhysicalInitrdTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("zstd"), "zstd is needed for compressed archive test")
+    def test_physical_service_profile_cannot_be_used_as_probe(self):
+        from tests.test_verify_physical_verity_candidate import (
+            LUKS, RELEASE, ROOT_UUID, SALT, STORE)
+        manifest = (
+            f"format=physical-file-v1\nrelease={RELEASE}\nslot=B\n"
+            f"luks_uuid={LUKS}\nstore_uuid={STORE}\nroot_uuid={ROOT_UUID}\n"
+            "subvolume=@physical-service-B\ndata_file=root.ext4\ndata_bytes=4194304\n"
+            "hash_file=root.hash\nhash_bytes=4096\nhash_sha256=" + "2" * 64 +
+            "\ndata_blocks=1024\nsalt=" + SALT + "\nroot_hash=" + "1" * 64 + "\n"
+        ).encode()
+        additions = [entry(MODULE.PHYSICAL_VERITY_DIR, b"", stat.S_IFDIR | 0o700,
+                           nlink=2), entry("usr/bin/btrfs", b"binary")]
+        for name, source in MODULE.PHYSICAL_VERITY_SERVICE.items():
+            additions.append(entry(name, manifest if source is None else source.read_bytes(),
+                                   stat.S_IFREG | (0o600 if source is None else 0o755)))
+        additions.extend(entry(name, b"binary") for name in MODULE.PHYSICAL_VERITY_BINARIES)
+        compressed = subprocess.run(("zstd", "-q", "-T1", "-c"),
+                                    input=archive(extra=additions,
+                                                  modules=MODULES + b"btrfs\n"),
+                                    capture_output=True, check=True).stdout
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            image = directory / "service.img"
+            record = directory / "manifest"
+            image.write_bytes(compressed)
+            record.write_bytes(manifest)
+            record.chmod(0o600)
+            kwargs = dict(verity_manifest=record,
+                          manifest_sha256=hashlib.sha256(manifest).hexdigest(),
+                          release=RELEASE, slot="B", luks_uuid=LUKS,
+                          store_uuid=STORE, image_uuid=ROOT_UUID)
+            approved = hashlib.sha256(compressed).hexdigest()
+            self.assertEqual(MODULE.verify(image, approved, "btrfs", service_trial=True,
+                                           **kwargs)["verity_profile"], "service-trial")
+            with self.assertRaisesRegex(MODULE.InitrdError, "unapproved verity member"):
+                MODULE.verify(image, approved, "btrfs", **kwargs)
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd is needed for compressed archive test")
     def test_physical_verity_manifest_and_exact_hooks_are_bound(self):
         from tests.test_verify_physical_verity_candidate import (
             LUKS, RELEASE, ROOT_UUID, SALT, STORE)

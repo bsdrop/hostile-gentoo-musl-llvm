@@ -111,7 +111,9 @@ def cert_der_sha256(data: bytes) -> str:
 def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
                   root_fs: str, root_subvol: str | None,
                   verified_root_trial: bool = False,
-                  physical_verity_probe: bool = False) -> None:
+                  physical_verity_probe: bool = False,
+                  physical_verity_service_trial: bool = False) -> None:
+    physical_verity = physical_verity_probe or physical_verity_service_trial
     if not UUID.fullmatch(expected_luks) or not UUID.fullmatch(expected_root):
         raise UkiError("expected LUKS and root UUIDs must be canonical lowercase UUIDs")
     if root_fs not in ("ext4", "btrfs"):
@@ -124,8 +126,8 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
         raise UkiError("expected Btrfs root subvolume is malformed or reserved")
     if verified_root_trial and (root_fs != "btrfs" or root_subvol != "@restored"):
         raise UkiError("verified-root trial requires the fixed Btrfs image store")
-    if physical_verity_probe and (root_fs != "ext4" or root_subvol is not None):
-        raise UkiError("physical verity probe requires a verified ext4 image")
+    if physical_verity and (root_fs != "ext4" or root_subvol is not None):
+        raise UkiError("physical verity requires a verified ext4 image")
     if b"\0" in data or b"\r" in data or not data.endswith(b"\n") or data.count(b"\n") != 1:
         raise UkiError("kernel command line must be one LF-terminated line without NUL")
     try:
@@ -145,7 +147,7 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
                  if token.startswith(key + "=")]
         expected_count = 1 if key != "rootflags" else 0
         if key == "rootflags" and (root_fs == "btrfs" or verified_root_trial or
-                                   physical_verity_probe):
+                                   physical_verity):
             expected_count = 1
         if len(found) != expected_count:
             raise UkiError(f"kernel command line has an unexpected {key} count")
@@ -156,10 +158,10 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
         raise UkiError("kernel command line LUKS identity is malformed or inconsistent")
     if root != f"UUID={expected_root}":
         raise UkiError("kernel command line root UUID differs from the target")
-    expected_mount_fs = "ext4" if verified_root_trial or physical_verity_probe else root_fs
+    expected_mount_fs = "ext4" if verified_root_trial or physical_verity else root_fs
     if f"rootfstype={expected_mount_fs}" not in tokens:
         raise UkiError("kernel command line root filesystem differs from the target")
-    if verified_root_trial or physical_verity_probe:
+    if verified_root_trial or physical_verity:
         if tokens.count("rootflags=noload") != 1:
             raise UkiError("verified root must make the Btrfs store unmountable as root")
     elif root_fs == "btrfs":
@@ -170,7 +172,7 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
         subvol = rootflags.removeprefix("subvol=")
         if subvol != root_subvol:
             raise UkiError("Btrfs root subvolume differs from the target")
-    if physical_verity_probe:
+    if physical_verity:
         expected = (ROOT / "config/verified-root/full-v1.cmdline.template").read_bytes()
         expected = expected.replace(b"__LUKS_UUID__", expected_luks.encode()).replace(
             b"__ROOT_UUID__", expected_root.encode())
@@ -190,9 +192,11 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
     if initrd_pin is not None and not HEX.fullmatch(initrd_pin):
         raise UkiError("independent initrd pin must be 64 lowercase SHA-256 hex digits")
     physical_verity_probe = getattr(args, "physical_verity_probe", False)
+    physical_verity_service_trial = getattr(args, "physical_verity_service_trial", False)
+    physical_verity = physical_verity_probe or physical_verity_service_trial
     manifest_args = ("verity_manifest", "verity_manifest_sha256", "verity_slot",
                      "verity_image_uuid")
-    if physical_verity_probe:
+    if physical_verity:
         if (kernel_pin is None or initrd_pin is None or args.cert_der_sha256 is None or
                 any(getattr(args, name, None) is None for name in manifest_args) or
                 not HEX.fullmatch(args.verity_manifest_sha256) or
@@ -236,7 +240,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                          "full-v1" if args.verified_root_trial else None)
         check_cmdline((input_dir / "cmdline").read_bytes(), args.luks_uuid,
                       args.root_uuid, args.root_fs, args.root_subvol,
-                      trial_profile is not None, physical_verity_probe)
+                      trial_profile is not None, physical_verity_probe,
+                      physical_verity_service_trial)
         verity_report = None
         if trial_profile is not None:
             run([sys.executable, str(ROOT / "scripts/verify-verified-root-initrd.py"),
@@ -247,8 +252,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         elif initrd_pin is not None:
             physical_command = [sys.executable, str(ROOT / "scripts/verify-physical-initrd.py"),
                                 "--initrd", str(input_dir / "initrd"), "--sha256", initrd_pin,
-                                "--root-fs", "btrfs" if physical_verity_probe else args.root_fs]
-            if physical_verity_probe:
+                                "--root-fs", "btrfs" if physical_verity else args.root_fs]
+            if physical_verity:
                 physical_command += ["--verity-manifest", str(args.verity_manifest),
                                      "--manifest-sha256", args.verity_manifest_sha256,
                                      "--release", release_data.decode("ascii").rstrip("\n"),
@@ -256,8 +261,10 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                                      "--luks-uuid", args.luks_uuid,
                                      "--store-uuid", args.root_uuid,
                                      "--image-uuid", args.verity_image_uuid]
+                if physical_verity_service_trial:
+                    physical_command.append("--verity-service-trial")
             physical_output = run(physical_command, "reviewed physical initrd")
-            if physical_verity_probe:
+            if physical_verity:
                 try:
                     verity_report = json.loads(physical_output)
                 except ValueError as error:
@@ -266,7 +273,9 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                         not HEX.fullmatch(str(verity_report.get("verity_root_hash", ""))) or
                         verity_report.get("manifest_sha256") != args.verity_manifest_sha256 or
                         verity_report.get("verity_slot") != args.verity_slot or
-                        verity_report.get("image_uuid") != args.verity_image_uuid):
+                        verity_report.get("image_uuid") != args.verity_image_uuid or
+                        verity_report.get("verity_profile") != (
+                            "service-trial" if physical_verity_service_trial else "pre-pivot-probe")):
                     raise UkiError("physical verity initrd report differs from independent pins")
         run(["sbverify", "--cert", str(input_dir / "cert"), str(input_dir / "uki")],
             "UKI PE signature")
@@ -300,7 +309,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
             report.update({"verity_manifest_sha256": verity_report["manifest_sha256"],
                            "verity_root_hash": verity_report["verity_root_hash"],
                            "verity_slot": verity_report["verity_slot"],
-                           "verity_image_uuid": verity_report["image_uuid"]})
+                           "verity_image_uuid": verity_report["image_uuid"],
+                           "verity_profile": verity_report["verity_profile"]})
         return report
 
 
@@ -335,6 +345,8 @@ def main() -> int:
                        help="approved service-v2 VM A/B candidate trial")
     trial.add_argument("--physical-verity-probe", action="store_true",
                        help="physical-file-v1 root integrity probe that stops before init")
+    trial.add_argument("--physical-verity-service-trial", action="store_true",
+                       help="physical-file-v1 B root with reviewed encrypted writable state")
     parser.add_argument("--verity-manifest", type=Path)
     parser.add_argument("--verity-manifest-sha256")
     parser.add_argument("--verity-slot")

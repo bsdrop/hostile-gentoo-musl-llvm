@@ -36,14 +36,27 @@ PHYSICAL_VERITY = {
     "var/lib/dracut/hooks/pre-pivot/99-gentooshit-physical-verity.sh":
         ROOT / "scripts/physical-verity/pre-pivot-probe.sh",
 }
+PHYSICAL_VERITY_SERVICE = {
+    **PHYSICAL_VERITY,
+    "var/lib/dracut/hooks/pre-pivot/99-gentooshit-physical-verity.sh":
+        ROOT / "scripts/physical-verity/pre-pivot-service.sh",
+    "usr/bin/prepare-physical-verity-resolver-service.sh":
+        ROOT / "scripts/physical-verity/prepare-resolver-service.sh",
+    "usr/bin/mount-physical-verity-state-service.sh":
+        ROOT / "scripts/physical-verity/mount-state-service.sh",
+    "var/lib/dracut/hooks/pre-pivot/40-gentooshit-physical-resolver.sh":
+        ROOT / "scripts/physical-verity/resolver-pre-pivot-service.sh",
+}
 PHYSICAL_VERITY_DIR = "etc/gentooshit-physical-verity"
 PHYSICAL_VERITY_BINARIES = ("usr/bin/veritysetup", "usr/bin/sha256sum",
                             "usr/bin/losetup", "usr/bin/blockdev", "usr/bin/grep")
 
 
 def inspect(archive: bytes, root_fs: str,
-            physical_verity: bool = False) -> dict[str, int | list[str]]:
+            physical_verity: bool = False,
+            service_trial: bool = False) -> dict[str, int | list[str]]:
     members = parse_newc(archive)
+    approved_verity = PHYSICAL_VERITY_SERVICE if service_trial else PHYSICAL_VERITY
     for path in REQUIRED + (("usr/bin/btrfs",) if root_fs == "btrfs" else ()):
         member = members.get(path)
         if (member is None or not stat.S_ISREG(member.mode) or
@@ -97,9 +110,9 @@ def inspect(archive: bytes, root_fs: str,
                 path.startswith("var/lib/dracut/hooks/pre-mount/99-mount-virt") or
                 path.startswith("var/lib/dracut/hooks/cmdline/95-parse-virt")):
             raise InitrdError(f"physical initrd contains a VM trial or verified-root member: {path}")
-        if "physical-verity" in path and (
+        if ("physical-verity" in path or "physical-resolver" in path) and (
                 not physical_verity or
-                (path not in PHYSICAL_VERITY and path != PHYSICAL_VERITY_DIR)):
+                (path not in approved_verity and path != PHYSICAL_VERITY_DIR)):
             raise InitrdError(f"physical initrd contains an unapproved verity member: {path}")
     if physical_verity:
         directory = members.get(PHYSICAL_VERITY_DIR)
@@ -107,7 +120,7 @@ def inspect(archive: bytes, root_fs: str,
                 stat.S_IMODE(directory.mode) != 0o700 or directory.uid != 0 or
                 directory.gid != 0 or directory.nlink != 2 or directory.size != 0):
             raise InitrdError("physical verity manifest directory is unsafe")
-        for path in (*PHYSICAL_VERITY, *PHYSICAL_VERITY_BINARIES):
+        for path in (*approved_verity, *PHYSICAL_VERITY_BINARIES):
             member = members.get(path)
             mode = 0o600 if path.endswith(".manifest") else 0o755
             if (member is None or not stat.S_ISREG(member.mode) or
@@ -122,12 +135,15 @@ def verify(initrd: Path, approved_sha256: str, root_fs: str,
            manifest_sha256: str | None = None,
            release: str | None = None, slot: str | None = None,
            luks_uuid: str | None = None, store_uuid: str | None = None,
-           image_uuid: str | None = None) -> dict[str, object]:
+           image_uuid: str | None = None,
+           service_trial: bool = False) -> dict[str, object]:
     if not HEX.fullmatch(approved_sha256):
         raise InitrdError("independent initrd SHA-256 pin must be 64 lowercase hex digits")
     if root_fs not in ("ext4", "btrfs"):
         raise InitrdError("normal physical initrd root filesystem must be ext4 or btrfs")
     physical_verity = verity_manifest is not None
+    if service_trial and not physical_verity:
+        raise InitrdError("physical service trial requires the signed manifest")
     if physical_verity:
         if (root_fs != "btrfs" or not all((manifest_sha256, release, slot,
                                             luks_uuid, store_uuid, image_uuid)) or
@@ -141,7 +157,7 @@ def verify(initrd: Path, approved_sha256: str, root_fs: str,
         raise InitrdError("initrd differs from the independent SHA-256 pin")
     archive = decompress_zstd(compressed)
     report: dict[str, object] = {"initrd_sha256": actual_sha256, "root_fs": root_fs,
-                                 **inspect(archive, root_fs, physical_verity)}
+                                 **inspect(archive, root_fs, physical_verity, service_trial)}
     if physical_verity:
         spec = importlib.util.spec_from_file_location(
             "physical_verity_candidate", ROOT / "scripts/verify-physical-verity-candidate.py")
@@ -164,15 +180,20 @@ def verify(initrd: Path, approved_sha256: str, root_fs: str,
                              ("root_uuid", image_uuid)):
             if values[name] != wanted:
                 raise InitrdError(f"physical verity manifest {name} differs from independent inventory")
+        if service_trial and (values["slot"] != "B" or
+                              values["subvolume"] != "@physical-service-B"):
+            raise InitrdError("physical service trial manifest selects a different slot")
         members = parse_newc(archive)
-        for path, source in PHYSICAL_VERITY.items():
+        approved_verity = PHYSICAL_VERITY_SERVICE if service_trial else PHYSICAL_VERITY
+        for path, source in approved_verity.items():
             member = members[path]
             payload = memoryview(archive)[member.offset:member.offset + member.size]
             expected = manifest_bytes if source is None else source.read_bytes()
             if payload != expected:
                 raise InitrdError(f"physical verity initrd member differs from reviewed source: {path}")
         report.update({"verity_slot": slot, "verity_root_hash": values["root_hash"],
-                       "manifest_sha256": manifest_sha256, "image_uuid": image_uuid})
+                       "manifest_sha256": manifest_sha256, "image_uuid": image_uuid,
+                       "verity_profile": "service-trial" if service_trial else "pre-pivot-probe"})
     if inventory:
         report["inventory"] = [
             {"path": path, "mode": f"{member.mode:07o}", "uid": member.uid,
@@ -198,11 +219,13 @@ def main() -> int:
     parser.add_argument("--luks-uuid")
     parser.add_argument("--store-uuid")
     parser.add_argument("--image-uuid")
+    parser.add_argument("--verity-service-trial", action="store_true")
     args = parser.parse_args()
     try:
         report = verify(args.initrd, args.sha256, args.root_fs, args.inventory,
                         args.verity_manifest, args.manifest_sha256, args.release,
-                        args.slot, args.luks_uuid, args.store_uuid, args.image_uuid)
+                        args.slot, args.luks_uuid, args.store_uuid, args.image_uuid,
+                        args.verity_service_trial)
     except (OSError, ValueError, InitrdError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1

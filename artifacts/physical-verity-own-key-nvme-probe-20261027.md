@@ -114,6 +114,9 @@ and
 After both trial QEMU processes stopped, all three disposable private signing
 keys and the temporary printable console passphrase were unlinked from tmpfs.
 Public certificates, signed UKIs and ignored trial artifacts remain.
+The later [service follow-up](physical-verity-service-own-key-nvme-20261027.md)
+also removed that disposable LUKS keyslot from both stopped probe clones and
+confirmed the original binary key still works.
 
 ## Remaining boundary
 
