@@ -47,6 +47,9 @@ def inspect_mountinfo(lines: Iterable[str], target: Path, fstype: str) -> tuple:
     aliases = [item for item in records if item[7] == record[7]]
     if len(aliases) != 1:
         raise MountIsolationError("filesystem has another mount in this namespace")
+    child_prefix = str(target).rstrip("/") + "/"
+    if any(item[1].startswith(child_prefix) for item in records):
+        raise MountIsolationError("reviewed mount has a submount in this namespace")
     if record[3] != fstype:
         raise MountIsolationError("mountinfo filesystem differs from reviewed mount")
     vfs_options, super_options = set(record[4].split(",")), set(record[5].split(","))

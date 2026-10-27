@@ -20,6 +20,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 BOOT_ID = re.compile(r"[0-9A-Fa-f]{4}\Z")
 ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 MAX_UKI = 512 * 1024 * 1024
+SEED_SIZE = 32
 
 
 class EspError(Exception):
@@ -141,6 +142,46 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def check_inventory(esp: Path, owner_uid: int = 0) -> None:
+    """Reject EFI loaders and stub companions outside the reviewed direct-UKI layout."""
+    def directory(relative: str, required: dict[str, str],
+                  optional: dict[str, str] | None = None) -> None:
+        optional = optional or {}
+        path = esp / relative
+        info = path.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != owner_uid or
+                info.st_mode & 0o077):
+            raise EspError(f"unsafe ESP directory: {path}")
+        entries = []
+        with os.scandir(path) as stream:
+            for entry in stream:
+                entries.append(entry)
+                if len(entries) > len(required) + len(optional):
+                    raise EspError(f"unexpected ESP entry in {path}")
+        names = [entry.name for entry in entries]
+        allowed = required | optional
+        if (len(names) != len(set(names)) or not required.keys() <= set(names) or
+                set(names) - allowed.keys()):
+            raise EspError(f"unexpected or missing ESP entry in {path}")
+        for entry in entries:
+            kind = allowed[entry.name]
+            metadata = entry.stat(follow_symlinks=False)
+            if (metadata.st_uid != owner_uid or metadata.st_mode & 0o077 or
+                    (kind == "dir" and not stat.S_ISDIR(metadata.st_mode)) or
+                    (kind == "file" and not stat.S_ISREG(metadata.st_mode))):
+                raise EspError(f"unsafe ESP entry: {entry.path}")
+            if (entry.name in ("random-seed", "boot-secret-mixin") and
+                    metadata.st_size != SEED_SIZE):
+                raise EspError(f"unexpected ESP seed size: {entry.path}")
+
+    directory(".", {"EFI": "dir"}, {"loader": "dir"})
+    directory("EFI", {"Gentoo": "dir", "BOOT": "dir"})
+    directory("EFI/Gentoo", {"A.efi": "file", "B.efi": "file"})
+    directory("EFI/BOOT", {"BOOTX64.EFI": "file"})
+    if (esp / "loader").exists():
+        directory("loader", {}, {"random-seed": "file", "boot-secret-mixin": "file"})
+
+
 def check_boot_state(state: str, partuuid: str, partition: str,
                      geometry: tuple[int, int], known_slot: str,
                      known_id: str, candidate_id: str) -> None:
@@ -202,6 +243,7 @@ def verify(args: argparse.Namespace) -> None:
     if known_id == candidate_id:
         raise EspError("known and candidate boot IDs must differ")
     topology = check_topology(args.esp, args.esp_device, args.esp_partuuid)
+    check_inventory(args.esp)
     known = args.esp / "EFI/Gentoo" / f"{args.known_slot}.efi"
     candidate_slot = "B" if args.known_slot == "A" else "A"
     candidate = args.esp / "EFI/Gentoo" / f"{candidate_slot}.efi"
@@ -219,6 +261,7 @@ def verify(args: argparse.Namespace) -> None:
                      args.known_slot, known_id, candidate_id)
     if check_topology(args.esp, args.esp_device, args.esp_partuuid) != topology:
         raise EspError("ESP mount or block identity changed during verification")
+    check_inventory(args.esp)
     if run(["efibootmgr", "-v"]) != first_state:
         raise EspError("UEFI boot state changed during verification")
 
@@ -239,7 +282,8 @@ def main() -> int:
     except (EspError, MountIsolationError, OSError) as error:
         print(f"ESP/boot-entry gate failed: {error}", file=sys.stderr)
         return 1
-    print("ESP/boot-entry gate passed: pinned A/B UKIs, read-only GPT ESP, and UEFI entries agree")
+    print("ESP/boot-entry gate passed: pinned A/B UKIs, strict ESP inventory, "
+          "read-only GPT ESP, and UEFI entries agree")
     return 0
 
 

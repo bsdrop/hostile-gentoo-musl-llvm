@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +24,53 @@ def state(known_path=r"\EFI\Gentoo\A.efi", candidate_path=r"\EFI\Gentoo\B.efi"):
 
 
 class EspSlotTests(unittest.TestCase):
+    def test_inventory_rejects_extra_loaders_stub_companions_and_unsafe_seeds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            esp = Path(temporary)
+            for name in ("EFI", "EFI/Gentoo", "EFI/BOOT", "loader"):
+                path = esp / name
+                path.mkdir()
+                path.chmod(0o700)
+            for name in ("EFI/Gentoo/A.efi", "EFI/Gentoo/B.efi",
+                         "EFI/BOOT/BOOTX64.EFI"):
+                path = esp / name
+                path.write_bytes(b"signed fixture")
+                path.chmod(0o600)
+            for name in ("loader/random-seed", "loader/boot-secret-mixin"):
+                path = esp / name
+                path.write_bytes(b"s" * 32)
+                path.chmod(0o600)
+            MODULE.check_inventory(esp, owner_uid=os.getuid())
+
+            for name in ("EFI/Gentoo/Restored.efi", "EFI/Gentoo/A.efi.extra.d",
+                         "loader/addons", "loader/credentials"):
+                path = esp / name
+                if name.endswith(".efi"):
+                    path.write_bytes(b"extra loader")
+                else:
+                    path.mkdir()
+                with self.subTest(extra=name), self.assertRaisesRegex(
+                        MODULE.EspError, "unexpected"):
+                    MODULE.check_inventory(esp, owner_uid=os.getuid())
+                if path.is_dir():
+                    path.rmdir()
+                else:
+                    path.unlink()
+
+            seed = esp / "loader/random-seed"
+            seed.write_bytes(b"short")
+            with self.assertRaisesRegex(MODULE.EspError, "seed size"):
+                MODULE.check_inventory(esp, owner_uid=os.getuid())
+            seed.write_bytes(b"s" * 32)
+            seed.chmod(0o644)
+            with self.assertRaisesRegex(MODULE.EspError, "unsafe ESP entry"):
+                MODULE.check_inventory(esp, owner_uid=os.getuid())
+            seed.chmod(0o600)
+            seed.unlink()
+            seed.symlink_to("boot-secret-mixin")
+            with self.assertRaisesRegex(MODULE.EspError, "unsafe ESP entry"):
+                MODULE.check_inventory(esp, owner_uid=os.getuid())
+
     def test_boot_entries_bind_both_active_slots_to_same_gpt_partition(self):
         geometry = (0x800, 0x200000)
         MODULE.check_boot_state(state(), PARTUUID, "1", geometry, "A", "0001", "0002")
@@ -125,18 +173,22 @@ class EspSlotTests(unittest.TestCase):
             topology = ({"target": str(esp), "options": "ro"}, (259, 1), "1",
                         (0x800, 0x200000), ("mount",))
             with patch.object(MODULE, "check_topology", return_value=topology), \
+                    patch.object(MODULE, "check_inventory") as inventory, \
                     patch.object(MODULE, "file_sha256", side_effect=["a" * 64, "b" * 64,
                                                                     "a" * 64]), \
                     patch.object(MODULE, "run", side_effect=[state(), state()]):
                 MODULE.verify(args)
+                self.assertEqual(inventory.call_count, 2)
             with patch.object(MODULE, "check_topology",
                               side_effect=[topology, (topology[0], (259, 2), "1")]), \
+                    patch.object(MODULE, "check_inventory"), \
                     patch.object(MODULE, "file_sha256", side_effect=["a" * 64, "b" * 64,
                                                                     "a" * 64]), \
                     patch.object(MODULE, "run", return_value=state()):
                 with self.assertRaisesRegex(MODULE.EspError, "identity changed"):
                     MODULE.verify(args)
             with patch.object(MODULE, "check_topology", return_value=topology), \
+                    patch.object(MODULE, "check_inventory"), \
                     patch.object(MODULE, "file_sha256", side_effect=["a" * 64, "b" * 64,
                                                                     "a" * 64]), \
                     patch.object(MODULE, "run", side_effect=[state(), state() + "BootNext: 0002\n"]):

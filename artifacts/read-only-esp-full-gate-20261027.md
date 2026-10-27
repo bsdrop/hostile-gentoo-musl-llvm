@@ -1,10 +1,13 @@
 # Full A/B ESP gate on a read-only vfat superblock · 2026-10-27
 
-The complete production `verify-physical-esp-slot.py` gate passed against a
+The then-current production `verify-physical-esp-slot.py` gate passed against a
 genuinely read-only ESP in a separate Gentoo/OVMF VM. This addresses the
 earlier [read-only bind rejection](mount-isolation-gate-20261027.md): the
 filesystem superblock itself, as well as the VFS mount, was `ro` throughout
-the positive run.
+the positive run. A later
+[inventory follow-up](physical-esp-inventory-gate-20261027.md) added strict
+ESP file enumeration and rejection of child mounts from other filesystems;
+this historical VM run did not exercise those new checks.
 
 ## Stopped source and boot evidence
 
@@ -67,7 +70,7 @@ the stopped source. The source qcow2 modification time was unchanged, the
 cloned varstore still passed the exact own-key trust gate, and all five
 pre-existing QEMU processes remained running.
 
-This is a full production-mode verifier pass with a real read-only vfat
+This was a full pass of the then-current production-mode verifier with a real read-only vfat
 superblock and real OVMF A/B entries. The VM had already booted from this
 ESP before it was remounted read-only; its root user and hypervisor were
 trusted during inspection. A real physical acceptance run still needs a

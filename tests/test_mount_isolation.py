@@ -39,6 +39,14 @@ class MountIsolationTests(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.MountIsolationError, "another mount"):
             MODULE.inspect_mountinfo([MOUNT, readonly_alias], TARGET, "btrfs")
 
+    def test_submount_of_another_filesystem_cannot_hide_content(self):
+        child = ("53 51 0:41 / /mnt/gentoo/EFI ro,nosuid "
+                 "- tmpfs tmpfs ro,size=1024k\n")
+        with self.assertRaisesRegex(MODULE.MountIsolationError, "submount"):
+            MODULE.inspect_mountinfo([MOUNT, child], TARGET, "btrfs")
+        similarly_named = child.replace("/mnt/gentoo/EFI", "/mnt/gentoo-old/EFI")
+        MODULE.inspect_mountinfo([MOUNT, similarly_named], TARGET, "btrfs")
+
     def test_mount_table_identity_and_structure_are_exact(self):
         for records, target, filesystem in (([MOUNT], Path("/mnt/other"), "btrfs"),
                                             ([MOUNT], TARGET, "ext4"),

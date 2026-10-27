@@ -713,6 +713,16 @@ loader-index check fail even when the release content was valid.
 After copying both reviewed UKIs to the **real target ESP**, remount that ESP
 read-only with restrictive FAT file masks and check that its mounted partition,
 GPT EFI System Partition type, UEFI A/B entries and file hashes all agree.
+The direct-UKI physical profile also requires an exact ESP inventory:
+`EFI/Gentoo/A.efi`, `EFI/Gentoo/B.efi` and
+`EFI/BOOT/BOOTX64.EFI`, with only optional 32-byte
+`loader/random-seed` and `loader/boot-secret-mixin` data files. Files and
+directories must be root-owned and root-only. Any other loader, UKI companion
+directory, addon, credential, extension, symlink or nested mount fails the
+gate. [systemd-stub documents](https://www.freedesktop.org/software/systemd/man/latest/sd-stub.html#Companion-Files)
+that it can collect companion resources from the ESP, so hashing only the
+three expected UKIs is insufficient. These two entropy files remain mutable
+and are not authenticated by the UKI signature.
 Supply pins from a record outside the ESP and candidate root:
 
 ```sh
@@ -740,7 +750,8 @@ beside its source or treating either one as a physical A/B target. The
 the live OVMF result and negative tests.
 The ESP must be vfat, mounted read-only at the exact supplied mountpoint,
 with a read-only superblock and no other mount of that filesystem in the
-verifier's namespace. Its mask must make UKIs root-only. A `rw` ESP, a
+verifier's namespace. A mount of another filesystem beneath the ESP also
+fails. Its masks must make all ESP entries root-only. A `rw` ESP, a
 read-only bind over a writable ESP, or a different device fails.
 The [ESP/UEFI gate trial](../artifacts/physical-esp-boot-entry-gate-20261027.md)
 covers synthetic state, the present host's expected refusal, and a positive
@@ -748,8 +759,11 @@ run against the running Gentoo VM's real ESP and OVMF A/B entries. That VM
 needed a namespace-local synthetic by-id alias because its Virtio disk has no
 one. The current isolation gate rejects that historical read-only bind trial;
 a [stopped-image reflink clone](../artifacts/read-only-esp-full-gate-20261027.md)
-then passed the full production gate after its ESP was genuinely remounted
-read-only at both the VFS and superblock layers. The clone was booted from
+then passed the gate as it existed then after its ESP was genuinely remounted
+read-only at both the VFS and superblock layers. That run predates the strict
+inventory and child-mount checks; it is not a positive run of the current
+gate. The [inventory follow-up](../artifacts/physical-esp-inventory-gate-20261027.md)
+records their separate tests. The clone was booted from
 that ESP before inspection and used a namespace-local synthetic Virtio by-id
 alias; a physical ESP still needs the same check with a real stable by-id
 path. Because this gate requires `BootCurrent` to be the known A entry, its
