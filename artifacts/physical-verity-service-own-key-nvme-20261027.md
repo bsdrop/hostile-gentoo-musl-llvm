@@ -145,3 +145,8 @@ Realtek NIC in this emulated machine, and Intel/NVIDIA variants were not
 booted. No production Secure Boot keys were enrolled. No live postboot
 verified-root acceptance gate, ordinary clean shutdown from the physical
 service boot, physical A/B promotion or automatic rollback was proved.
+
+A [later complete content audit](physical-verity-service-full-content-audit-20261027.md)
+compared every logical file and original SELinux xattr against the sealed
+source B, then fully reverified both data ranges. It is after-signing
+evidence and does not provide a pre-sign release transaction.

@@ -121,6 +121,10 @@ no reference to this text, then file that.
   checked an own-key service boot from a read-only ISO after an independent
   whole-media hash check; an altered ISO was rejected before execution. It
   remains a VM-only manual bootstrap with no physical A/B recovery.
+  A [complete physical service root-content audit](artifacts/physical-verity-service-full-content-audit-20261027.md)
+  then compared every logical file, SELinux xattr and hardlink with the
+  sealed source B and fully reverified both 32 GiB images. It ran after
+  signing; a pre-sign physical release gate and real-host recovery remain.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](docs/07-exceptions.md).
@@ -174,6 +178,10 @@ and is not committed.
     encrypted, off-device Btrfs backup and restore evidence.
 17. [docs/16-verified-root.md](docs/16-verified-root.md) — signed UKI and
     dm-verity root design, VM evidence, and the remaining physical-host work.
+18. [docs/17-physical-verified-root-candidate.md](docs/17-physical-verified-root-candidate.md) —
+    physical file-backed dm-verity candidate, own-key boot and live gate evidence.
+19. [docs/18-physical-service-content-audit.md](docs/18-physical-service-content-audit.md) —
+    exact read-only physical service B content audit procedure and its limits.
 
 Code-only appendices: [docs/musl-code.md](docs/musl-code.md) (musl config: make.conf, USE, kernel,
 patches) and [docs/glibc-code.md](docs/glibc-code.md) (glibc desktop config: the GNOME/KDE/browser

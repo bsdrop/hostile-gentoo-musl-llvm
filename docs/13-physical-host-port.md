@@ -946,6 +946,12 @@ read-only ISO only after comparing its complete digest with a value held on
 the host. A changed ISO byte was rejected before execution. This remains a
 manual VM bootstrap with a single B slot; a production root must carry a
 trusted preflight or use an independently authenticated recovery environment.
+A [complete physical service content audit](../artifacts/physical-verity-service-full-content-audit-20261027.md)
+then compared the sealed VM source B and physical B at every logical file and
+SELinux xattr, checked the exact module tar inventory and reverified both
+complete 32 GiB dm-verity data ranges. It passed after the UKI had already
+been signed, so the signer still needs a pre-sign approval gate for future
+releases.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

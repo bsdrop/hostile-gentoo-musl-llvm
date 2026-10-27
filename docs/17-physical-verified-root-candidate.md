@@ -122,6 +122,17 @@ from the ISO being checked. This trial did not install an automated trusted
 preflight into the sealed root, stop a privileged host from swapping the
 medium later, supply a separate signed A slot or complete physical rollback.
 
+The [complete physical service B audit](../artifacts/physical-verity-service-full-content-audit-20261027.md)
+uses [`audit-physical-verity-service.py`](../scripts/audit-physical-verity-service.py)
+on four read-only dm-verity views. Two retain disk SELinux labels for a
+742,152-entry metadata/xattr/hardlink walk; two use temporary `mnt_t` mounts
+for a complete byte comparison under confined `sysadm_t`. The only accepted
+logical delta is the exact fstab root selector, one os-release marker and the
+47-entry pinned physical module archive. Both complete 32 GiB image ranges
+are reverified. It passed on the disposable NVMe clone and rejected a changed
+archive. This is **after-signing** evidence; the signer has not yet been
+changed to require this audit before a new physical B signature.
+
 The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
 the real host tools. The intact candidate passes; a changed data block, a
 changed tree byte, and an incorrect independently supplied manifest digest
