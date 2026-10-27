@@ -17,6 +17,7 @@ from pathlib import Path
 
 
 PROMPT = re.compile(rb"(?:enter|provide|type)[^\r\n]{0,120}passphrase|passphrase[^\r\n]{0,120}(?:disk|volume|device)|password for[^\r\n]{0,120}(?:disk|volume|device)", re.I)
+CHAR_DELAY_SECONDS = 0.12
 
 
 def private_key(path: Path) -> bytes:
@@ -80,11 +81,12 @@ def main() -> int:
                 raise ConnectionError("QEMU serial socket closed before the passphrase prompt")
             recent = (recent + chunk)[-8192:]
             if PROMPT.search(recent):
-                # The emulated UART has a small FIFO. Pacing avoids losing
-                # characters when a long test passphrase arrives in one burst.
+                # The emulated UART has a small FIFO. A physical-only kernel
+                # booted from emulated NVMe dropped characters at 20 ms; 120 ms
+                # delivered the same 64-byte key and reached normal login.
                 for character in key:
                     serial.sendall(bytes((character,)))
-                    time.sleep(0.02)
+                    time.sleep(CHAR_DELAY_SECONDS)
                 serial.sendall(b"\n")
                 # QEMU's socket chardev can discard pending input when its
                 # client closes immediately after sendall(). Keep reading

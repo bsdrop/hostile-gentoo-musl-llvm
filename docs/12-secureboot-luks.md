@@ -446,7 +446,7 @@ scripts/unlock-secure-vm.py --key-file ~/.local/state/gentooshit-secureboot/luks
 ```
 
 This helper waits for a passphrase prompt, reads an owner-only regular key file, sends its
-characters slowly enough for the emulated UART, and keeps its socket open while the guest consumes
+characters at 120 ms intervals for the emulated UART, and keeps its socket open while the guest consumes
 the line and runs the KDF. It neither prints nor records serial bytes, and reports an explicit
 dracut rejection. A successful submission is not proof of unlocking.
 Disposable Unix-socket fixtures confirmed that it sent the test key after a

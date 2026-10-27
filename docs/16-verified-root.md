@@ -163,6 +163,9 @@ That kernel was later used in a
 [normal Btrfs/LUKS UKI signing trial](../artifacts/physical-uki-signing-trial-20261027.md).
 The signed trial initrd contains no physical verified-root manifest or hook;
 this does not exercise dm-verity at boot.
+The same physical-only bzImage later reached normal login through an
+[emulated NVMe/LUKS/ext4 direct boot](../artifacts/physical-nvme-direct-boot-20261027.md).
+That run did not use UEFI Secure Boot or the Btrfs verified-root profile.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

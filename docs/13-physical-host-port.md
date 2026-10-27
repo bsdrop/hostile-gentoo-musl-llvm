@@ -121,7 +121,13 @@ A [zstd follow-up](../artifacts/physical-verified-root-zstd-firmware-build-20261
 resolved and built a separate physical-only release after the first build's
 AMDGPU module rejected all 14 compressed host firmware files. The new
 module and config passed the exact 14-file hash/format gate. This is a
-firmware-readiness check on host files, not a physical GPU boot.
+firmware-readiness check on host files, not a physical GPU boot. A later
+[direct NVMe VM trial](../artifacts/physical-nvme-direct-boot-20261027.md)
+used the HVZ bzImage and a matching physical-profile ext4/LUKS initrd with
+no Virtio disk. It reached the ordinary login prompt after unlocking the
+NVMe root. That direct Linux boot bypassed UEFI Secure Boot and did not
+observe the post-login SELinux state; hardware and signed-UKI boot remain
+separate gates.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
 matches that driver. After `modules_install` and `depmod`, run the
