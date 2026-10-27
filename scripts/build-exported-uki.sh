@@ -3,8 +3,14 @@
 set -euo pipefail
 umask 077
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-usage() { echo "Usage: $0 --export-dir DIR --output BOOTX64.EFI [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount]" >&2; }
+usage() {
+  echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount]" >&2
+  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --db-cert-der-sha256 HASH [--module-allowlist PATH]" >&2
+}
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
+PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN=''
+REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
+INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
 while (($#)); do
   case "$1" in
     --export-dir) [[ $# -ge 2 ]] || { usage; exit 2; }; EXPORT="$2"; shift 2;;
@@ -12,11 +18,53 @@ while (($#)); do
     --root-fs) [[ $# -ge 2 ]] || { usage; exit 2; }; ROOT_FS="$2"; shift 2;;
     --root-subvol) [[ $# -ge 2 ]] || { usage; exit 2; }; ROOT_SUBVOL="$2"; shift 2;;
     --rescue-pre-mount) RESCUE_PRE_MOUNT=1; shift;;
+    --physical-profile) PROFILE=physical; shift;;
+    --storage) [[ $# -ge 2 ]] || { usage; exit 2; }; STORAGE=$2; shift 2;;
+    --input) [[ $# -ge 2 ]] || { usage; exit 2; }; INPUTS+=("$2"); shift 2;;
+    --gpu) [[ $# -ge 2 ]] || { usage; exit 2; }; GPUS+=("$2"); shift 2;;
+    --network-driver) [[ $# -ge 2 ]] || { usage; exit 2; }; NETWORK+=("$2"); shift 2;;
+    --only-net-vendor) [[ $# -ge 2 ]] || { usage; exit 2; }; NET_VENDORS+=("$2"); shift 2;;
+    --require-disabled) [[ $# -ge 2 ]] || { usage; exit 2; }; DISABLED+=("$2"); shift 2;;
+    --module-allowlist) [[ $# -ge 2 ]] || { usage; exit 2; }; MODULE_ALLOWLIST=$2; shift 2;;
+    --host-kvm) [[ $# -ge 2 ]] || { usage; exit 2; }; HOST_KVM=$2; shift 2;;
+    --require-nft-nat) REQUIRE_NFT_NAT=1; shift;;
+    --firmware-zstd-only) FIRMWARE_ZSTD_ONLY=1; shift;;
+    --db-cert-der-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; DB_DER_PIN=$2; shift 2;;
     *) usage; exit 2;;
   esac
 done
 [[ -n "$EXPORT" && -n "$OUTPUT" ]] || { usage; exit 2; }
 [[ "$ROOT_FS" == ext4 || "$ROOT_FS" == btrfs ]] || { usage; exit 2; }
+if [[ $PROFILE == physical ]]; then
+  [[ $RESCUE_PRE_MOUNT == 0 && -n $STORAGE && ${#INPUTS[@]} -gt 0 &&
+     ${#GPUS[@]} -gt 0 && ${#NETWORK[@]} -gt 0 && ${#NET_VENDORS[@]} -gt 0 &&
+     $DB_DER_PIN =~ ^[0-9a-f]{64}$ && -n ${GENTOO_KEY_DIR:-} ]] || {
+    echo 'Physical signing needs explicit hardware, independent db DER pin and GENTOO_KEY_DIR; rescue mode is separate' >&2; exit 2
+  }
+  VM_KEY_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/gentooshit-secureboot
+  [[ -d $GENTOO_KEY_DIR && ! -L $GENTOO_KEY_DIR &&
+     $(readlink -f -- "$GENTOO_KEY_DIR") != $(readlink -m -- "$VM_KEY_DIR") ]] || {
+    echo 'Physical signing key directory is missing or points to the VM test identity' >&2; exit 2
+  }
+  [[ -s $GENTOO_KEY_DIR/db.crt && ! -L $GENTOO_KEY_DIR/db.crt ]] || {
+    echo 'Physical db certificate is missing or linked' >&2; exit 2
+  }
+  db_subject=$(openssl x509 -in "$GENTOO_KEY_DIR/db.crt" -noout -subject -nameopt RFC2253)
+  [[ $db_subject != *'CN=Hostile Gentoo VM '* ]] || {
+    echo 'Physical profile refuses a copied VM test certificate' >&2; exit 2
+  }
+  actual_pin=$(openssl x509 -in "$GENTOO_KEY_DIR/db.crt" -outform DER | sha256sum | cut -d' ' -f1)
+  [[ $actual_pin == "$DB_DER_PIN" ]] || {
+    echo 'Physical db certificate differs from the independent DER SHA-256 pin' >&2; exit 1
+  }
+else
+  [[ -z $STORAGE && ${#INPUTS[@]} -eq 0 && ${#GPUS[@]} -eq 0 &&
+     ${#NETWORK[@]} -eq 0 && ${#NET_VENDORS[@]} -eq 0 && ${#DISABLED[@]} -eq 0 &&
+     -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $DB_DER_PIN &&
+     $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 ]] || {
+    echo 'Physical hardware options require --physical-profile' >&2; exit 2
+  }
+fi
 if [[ "$ROOT_FS" == ext4 ]]; then
   [[ "$ROOT_SUBVOL" == @ ]] || { echo 'ext4 does not have a root subvolume' >&2; exit 2; }
 else
@@ -59,16 +107,31 @@ done
 release="$(<"$EXPORT/uname")"
 [[ "$release" =~ ^[A-Za-z0-9._+-]+-strict$ ]] || { echo 'Export is not a final strict kernel' >&2; exit 1; }
 for option in 'CONFIG_EFI_STUB=y' 'CONFIG_BLK_DEV_INITRD=y' \
-              'CONFIG_KERNEL_GZIP=y' \
-              'CONFIG_VIRTIO_BLK=y' 'CONFIG_SECURITY_SELINUX=y' \
+              'CONFIG_KERNEL_GZIP=y' 'CONFIG_SECURITY_SELINUX=y' \
               'CONFIG_DM_CRYPT=y' 'CONFIG_CRYPTO_AES=y' 'CONFIG_CRYPTO_XTS=y' \
-              'CONFIG_HW_RANDOM_VIRTIO=y' \
               'CONFIG_IKCONFIG_PROC=y' 'CONFIG_CMDLINE=""' \
               '# CONFIG_HIBERNATION is not set' \
               '# CONFIG_SECURITY_SELINUX_BOOTPARAM is not set' \
               '# CONFIG_SECURITY_SELINUX_DEVELOP is not set'; do
   grep -qx "$option" "$EXPORT/kernel.config" || { echo "Kernel config lacks $option" >&2; exit 1; }
 done
+if [[ $PROFILE == vm ]]; then
+  for option in 'CONFIG_VIRTIO_BLK=y' 'CONFIG_HW_RANDOM_VIRTIO=y'; do
+    grep -qx "$option" "$EXPORT/kernel.config" || { echo "VM kernel config lacks $option" >&2; exit 1; }
+  done
+else
+  profile_args=(--config "$EXPORT/kernel.config" --storage "$STORAGE" --root-fs "$ROOT_FS" --physical-only)
+  for kind in "${INPUTS[@]}"; do profile_args+=(--input "$kind"); done
+  for kind in "${GPUS[@]}"; do profile_args+=(--gpu "$kind"); done
+  for symbol in "${NETWORK[@]}"; do profile_args+=(--network-driver "$symbol"); done
+  for symbol in "${NET_VENDORS[@]}"; do profile_args+=(--only-net-vendor "$symbol"); done
+  for symbol in "${DISABLED[@]}"; do profile_args+=(--require-disabled "$symbol"); done
+  [[ -z $MODULE_ALLOWLIST ]] || profile_args+=(--module-allowlist "$MODULE_ALLOWLIST")
+  [[ -z $HOST_KVM ]] || profile_args+=(--host-kvm "$HOST_KVM")
+  (( ! REQUIRE_NFT_NAT )) || profile_args+=(--require-nft-nat)
+  (( ! FIRMWARE_ZSTD_ONLY )) || profile_args+=(--firmware-zstd-only)
+  python3 "$REPO/scripts/verify-physical-kernel-config.py" "${profile_args[@]}"
+fi
 if [[ "$ROOT_FS" == ext4 ]]; then
   grep -qx 'CONFIG_EXT4_FS=y' "$EXPORT/kernel.config" || { echo 'ext4 root needs a built-in ext4 driver' >&2; exit 1; }
 else

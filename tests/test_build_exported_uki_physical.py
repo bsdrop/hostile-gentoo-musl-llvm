@@ -1,0 +1,130 @@
+"""Physical UKI signing must use reviewed hardware and a separate db identity."""
+
+import hashlib
+import os
+import shutil
+import ssl
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/build-exported-uki.sh"
+MODULES = ROOT / "config/hardware/physical-amd-r8169-modules.allow"
+HOST_CONFIG = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly.config"
+GUEST_CONFIG = ROOT / "artifacts/kernel-configs/physical-amd-pamd4.config"
+
+
+class PhysicalUkiBuilderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.base = Path(cls.temp.name)
+        cls.state = cls.base / "state"
+        cls.key_dir = cls.state / "physical-signer"
+        cls.key_dir.mkdir(parents=True, mode=0o700)
+        subprocess.run(("openssl", "req", "-x509", "-newkey", "ec",
+                        "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                        "-keyout", str(cls.key_dir / "db.key"),
+                        "-out", str(cls.key_dir / "db.crt"), "-days", "1",
+                        "-subj", "/CN=synthetic-physical-db"), check=True,
+                       capture_output=True)
+        cls.pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(
+            (cls.key_dir / "db.crt").read_text())).hexdigest()
+        cls.copied_vm = cls.state / "copied-vm-key"
+        cls.copied_vm.mkdir(mode=0o700)
+        subprocess.run(("openssl", "req", "-x509", "-newkey", "ec",
+                        "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                        "-keyout", str(cls.copied_vm / "db.key"),
+                        "-out", str(cls.copied_vm / "db.crt"), "-days", "1",
+                        "-subj", "/CN=Hostile Gentoo VM image signing 2026"),
+                       check=True, capture_output=True)
+        cls.vm_pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(
+            (cls.copied_vm / "db.crt").read_text())).hexdigest()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory(dir=self.base)
+        self.directory = Path(self.work.name)
+        self.export = self.directory / "export"
+        self.export.mkdir(mode=0o700)
+        self.output = self.directory / "physical.efi"
+        contents = {"kernel": b"synthetic kernel\n", "initramfs.img": b"synthetic initrd\n",
+                    "boot.cmdline": b"synthetic cmdline\n", "os-release": b"ID=synthetic\n",
+                    "uname": b"7.3.0-synthetic-strict\n"}
+        for name, content in contents.items():
+            path = self.export / name
+            path.write_bytes(content)
+            path.chmod(0o600)
+        self.use_config(HOST_CONFIG)
+
+    def tearDown(self):
+        self.work.cleanup()
+
+    def use_config(self, config):
+        destination = self.export / "kernel.config"
+        shutil.copyfile(config, destination)
+        destination.chmod(0o600)
+        with (self.export / "SHA256SUMS").open("w") as manifest:
+            for name in ("kernel", "kernel.config", "initramfs.img",
+                         "boot.cmdline", "os-release", "uname"):
+                digest = hashlib.sha256((self.export / name).read_bytes()).hexdigest()
+                manifest.write(f"{digest}  {name}\n")
+        (self.export / "SHA256SUMS").chmod(0o600)
+
+    def run_builder(self, *, key_dir=None, pin=None, extra=()):
+        env = os.environ.copy()
+        env["XDG_STATE_HOME"] = str(self.state)
+        env["GENTOO_KEY_DIR"] = str(key_dir or self.key_dir)
+        command = ("bash", str(SCRIPT), "--export-dir", str(self.export),
+                   "--output", str(self.output), "--physical-profile",
+                   "--storage", "nvme", "--input", "usb", "--gpu", "amd",
+                   "--network-driver", "CONFIG_R8169",
+                   "--only-net-vendor", "CONFIG_NET_VENDOR_REALTEK",
+                   "--module-allowlist", str(MODULES),
+                   "--host-kvm", "amd", "--require-nft-nat",
+                   "--db-cert-der-sha256", pin or self.pin, *extra)
+        return subprocess.run(command, env=env, capture_output=True, text=True)
+
+    def test_physical_config_reaches_binary_binding_gate(self):
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Physical kernel candidate config passed", result.stdout)
+        self.assertIn("bzImage verification failed", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_vm_drivers_are_rejected_before_signing(self):
+        self.use_config(GUEST_CONFIG)
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CONFIG_VIRTIO", result.stdout)
+        self.assertFalse(self.output.exists())
+
+    def test_vm_key_dir_and_wrong_db_pin_are_rejected(self):
+        vm_dir = self.state / "gentooshit-secureboot"
+        vm_dir.mkdir(mode=0o700)
+        result = self.run_builder(key_dir=vm_dir)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("VM test identity", result.stderr)
+        result = self.run_builder(key_dir=self.copied_vm, pin=self.vm_pin)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("copied VM test certificate", result.stderr)
+        result = self.run_builder(pin="0" * 64)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("independent DER SHA-256 pin", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_physical_profile_refuses_rescue_shell(self):
+        result = self.run_builder(extra=("--rescue-pre-mount",))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("rescue mode is separate", result.stderr)
+        self.assertFalse(self.output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

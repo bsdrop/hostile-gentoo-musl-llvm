@@ -586,6 +586,37 @@ revocations. It does not prove firmware enforcement, option-ROM policy, actual U
 LUKS unlock or recovery; test these separately on the hardware. A root-compromised running OS
 can spoof its own efivarfs view. The [synthetic fixture and present-host negative
 run](../artifacts/physical-secureboot-readonly-gate-20261027.md) are not a physical own-key boot.
+The VM's `build-exported-uki.sh` used to require Virtio block and RNG drivers, so it could
+not sign a deliberately host-only kernel through its reviewed export path. The helper now
+has an explicit **physical profile**. First produce a private export containing `kernel`,
+`kernel.config`, `initramfs.img`, `boot.cmdline`, `os-release`, `uname` and their exact
+`SHA256SUMS`, then run it on the trusted signing host with a **separate physical** db key
+directory. For an AMD/NVMe/USB/R8169 ext4 example:
+
+```sh
+GENTOO_KEY_DIR="$PHYSICAL_SIGNING_KEY_DIR" scripts/build-exported-uki.sh \
+  --physical-profile --export-dir "$REVIEWED_EXPORT" --output "$NEW_UKI" \
+  --root-fs ext4 --storage nvme --input usb --gpu amd \
+  --network-driver CONFIG_R8169 --only-net-vendor CONFIG_NET_VENDOR_REALTEK \
+  --module-allowlist config/hardware/physical-amd-r8169-modules.allow \
+  --host-kvm amd --require-nft-nat \
+  --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256"
+```
+
+Select the actual hardware flags from `host-preflight.sh`; repeat `--input`, `--gpu`,
+`--network-driver` and `--only-net-vendor` for additional reviewed paths. Add
+`--root-fs btrfs --root-subvol @NAME` for a Btrfs slot. `--require-disabled CONFIG_NAME`
+and `--firmware-zstd-only` apply the corresponding config gates. The physical profile
+requires `--physical-only`, rejects the VM test key directory and its copied test certificate,
+verifies the db certificate against the independently recorded **DER** digest also used by
+the efivarfs gate, and
+requires a resolved config with only the selected modular Kconfig symbols. The existing
+`verify-signed-uki.py --cert-sha256` instead pins the **PEM file bytes**; record both
+digest forms without confusing them. Verify the installed module paths, signatures,
+firmware files and the postcopy signed UKI with the separate gates before setting
+BootNext. The [builder trial](../artifacts/physical-uki-export-signer-20261027.md) covers
+profile rejection and VM compatibility; it is not a signed physical-host boot. This
+signer does not make the root-slot and ESP update atomic.
 Before publishing a normal UKI, and again against the file copied to the ESP,
 run the read-only [signed UKI verifier](../scripts/verify-signed-uki.py):
 
