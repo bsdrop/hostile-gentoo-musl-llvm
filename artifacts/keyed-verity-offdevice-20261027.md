@@ -82,6 +82,10 @@ removed individually after the rejection.
 
 Repository validation passed `python3 scripts/check-repo.py`, `git diff
 --check` and all 62 unit tests. The README AI disclaimer was not edited.
+The later [external-copy restore and cold readback](keyed-verity-offdevice-restore-20261027.md)
+booted the signed rescue UKI from this catalog, received both streams from
+these copied verity files into fresh LUKS2/Btrfs, and verified them after a
+separate rescue boot.
 
 ## Recovery limit
 

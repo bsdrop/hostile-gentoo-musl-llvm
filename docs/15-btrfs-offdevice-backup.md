@@ -184,6 +184,10 @@ read-only flags, verifies the UKI against the pinned db certificate, and
 checks both full dm-verity trees. The exact trial device map, hashes and
 failure probes are in the
 [cross-device keyed recovery trial](../artifacts/keyed-verity-offdevice-20261027.md).
+The [follow-up recovery trial](../artifacts/keyed-verity-offdevice-restore-20261027.md)
+booted the catalog's signed rescue UKI, received both streams through the
+copied dm-verity files into a fresh LUKS2/Btrfs target, and checked the
+restored snapshots again in a separate signed rescue VM.
 
 The attached external disk is still writable by the active host after
 deliberately clearing a read-only flag. Keep a separate offline copy and
