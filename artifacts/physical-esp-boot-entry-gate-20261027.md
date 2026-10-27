@@ -58,6 +58,11 @@ VM processes remained live. The QEMU process was already pinned to host CPUs
 device-name alias. It does not establish a physical firmware boot or validate
 a genuine hardware `/dev/disk/by-id/` path.
 
+The [later mount-isolation gate](mount-isolation-gate-20261027.md) rejects
+this read-only bind because the same ESP is still mounted writable at
+`/boot`. The historical pass demonstrates the A/B hash and UEFI entry
+checks; it is not a positive run under the current production policy.
+
 The gate limits a common split identity: a correctly signed UKI can be copied
 to one ESP while firmware boots a similarly named file from another. It still
 cannot prove firmware behavior, exclude firmware boot-option recovery, or

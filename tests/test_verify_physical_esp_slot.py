@@ -55,7 +55,8 @@ class EspSlotTests(unittest.TestCase):
                     return json.dumps({"filesystems": [record]})
                 return f"{MODULE.ESP_TYPE} 1"
             with patch.object(MODULE, "run", side_effect=run), \
-                    patch.object(MODULE, "block_id", return_value=(259, 1)):
+                    patch.object(MODULE, "block_id", return_value=(259, 1)), \
+                    patch.object(MODULE, "check_exclusive_readonly_mount", return_value=("mount",)):
                 self.assertEqual(MODULE.check_topology(esp, device, PARTUUID)[2], "1")
                 record["options"] = "rw,fmask=0077"
                 with self.assertRaisesRegex(MODULE.EspError, "read-only"):
@@ -66,7 +67,8 @@ class EspSlotTests(unittest.TestCase):
                     MODULE.check_topology(esp, device, PARTUUID)
             record["fstype"] = "vfat"
             with patch.object(MODULE, "run", side_effect=run), \
-                    patch.object(MODULE, "block_id", side_effect=[(259, 1), (259, 2)]):
+                    patch.object(MODULE, "block_id", side_effect=[(259, 1), (259, 2)]), \
+                    patch.object(MODULE, "check_exclusive_readonly_mount", return_value=("mount",)):
                 with self.assertRaisesRegex(MODULE.EspError, "not the reviewed"):
                     MODULE.check_topology(esp, device, PARTUUID)
 

@@ -83,6 +83,7 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/verify-recovery-verity.py",
                 "scripts/verify-offdevice-keyed-set.py",
                 "scripts/publish-recovery-bundle.py")
+PYTHON_MODULES = ("scripts/mount_isolation.py",)
 
 
 def contains_private_key(path: Path) -> bool:
@@ -108,13 +109,13 @@ def main() -> int:
         if name != "config/etc-portage/bashrc" and not (ROOT / name).stat().st_mode & 0o111:
             problems.append(f"{name}: executable bit is missing")
 
-    for name in PYTHON_FILES:
+    for name in (*PYTHON_FILES, *PYTHON_MODULES):
         script = ROOT / name
         try:
             compile(script.read_text(), str(script), "exec")
         except SyntaxError as error:
             problems.append(f"{name}: {error}")
-        if not script.stat().st_mode & 0o111:
+        if name in PYTHON_FILES and not script.stat().st_mode & 0o111:
             problems.append(f"{name}: executable bit is missing")
 
     pages = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")),
@@ -390,7 +391,9 @@ def main() -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"OK: {len(SHELL_FILES)} shell scripts, {len(PYTHON_FILES)} Python scripts, {len(pages)} pages, base USE flags")
+    print(f"OK: {len(SHELL_FILES)} shell scripts, "
+          f"{len(PYTHON_FILES) + len(PYTHON_MODULES)} Python files, "
+          f"{len(pages)} pages, base USE flags")
     return 0
 
 

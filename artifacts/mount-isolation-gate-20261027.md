@@ -1,0 +1,34 @@
+# Read-only superblock and mount isolation · 2026-10-27
+
+The root and ESP production gates now read `/proc/self/mountinfo` through
+one shared parser. They require exactly one mount of the selected filesystem
+in the verifier's mount namespace, with **both** VFS mount options and
+superblock options set to `ro`. They compare that mount identity again after
+the UKI, root/module or ESP/UEFI checks. Mountpoint matching and filesystem
+type are exact; malformed or excessive mountinfo fails closed.
+
+This closes a concrete gap: `mount --bind` followed by
+`mount -o remount,bind,ro` makes the new mountpoint read-only while the
+original filesystem can stay writable. The two flag layers and this bind
+behavior are documented in [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html)
+and [`proc_pid_mountinfo(5)`](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html).
+
+## Runtime trial
+
+On the running PAMD5B Gentoo/OVMF VM, the historical private-namespace
+read-only binds of `/` and `/boot` were rerun against the updated production
+CLIs. Both now refused the candidate before file scanning with
+`filesystem has another mount in this namespace`. The real `/` Btrfs root
+and `/boot` vfat ESP remained writable and the five existing VMs stayed
+running. A separate short-lived **actual read-only tmpfs mount** passed the
+shared mountinfo parser; its VFS options began `ro,relatime` and its
+superblock options began `ro,seclabel`. Synthetic tests cover a writable
+superblock behind a read-only bind, a writable VFS mount, a second Btrfs
+subvolume alias, a second read-only alias, a wrong filesystem and malformed
+mountinfo.
+
+The current production gates therefore require an offline target mounted
+read-only at the filesystem level. They still cannot observe other mount
+namespaces, writes through a block device, a hostile privileged process or
+later changes. Neither full gate has yet passed against a genuinely offline
+physical Gentoo root or ESP after this tightening.

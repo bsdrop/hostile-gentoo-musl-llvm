@@ -14,6 +14,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mount_isolation import MountIsolationError, check_exclusive_readonly_mount
+
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE = re.compile(r"[A-Za-z0-9._+-]+-strict\Z")
@@ -224,14 +227,16 @@ def check_device_chain(args: argparse.Namespace, mount_source: Path) -> tuple[in
     return mapper_id
 
 
-def check_topology(args: argparse.Namespace) -> tuple[dict[str, str], tuple[int, int]]:
+def check_topology(args: argparse.Namespace) -> tuple[dict[str, str], tuple[int, int], tuple]:
     root = args.root_tree
-    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+    if (not root.is_absolute() or root.is_symlink() or not root.is_dir() or
+            root.resolve() != root):
         raise PairError("physical root tree must be an absolute, real mountpoint")
     record = mount_record(root)
     check_no_submounts(root)
     source = check_mount_record(record, root, args.root_fs, args.root_subvol)
-    return record, check_device_chain(args, source)
+    return (record, check_device_chain(args, source),
+            check_exclusive_readonly_mount(root, args.root_fs))
 
 
 def check_root(args: argparse.Namespace, release: str) -> bool:
@@ -367,7 +372,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         print(json.dumps(verify(args), sort_keys=True))
-    except (PairError, OSError, ValueError, UnicodeError, json.JSONDecodeError) as error:
+    except (PairError, MountIsolationError, OSError, ValueError, UnicodeError,
+            json.JSONDecodeError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
     return 0

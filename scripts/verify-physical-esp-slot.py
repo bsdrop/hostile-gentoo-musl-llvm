@@ -11,6 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mount_isolation import MountIsolationError, check_exclusive_readonly_mount
+
 
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -48,7 +51,7 @@ def mount_record(esp: Path) -> dict:
     return records[0]
 
 
-def check_topology(esp: Path, device: Path, partuuid: str) -> tuple[dict, tuple[int, int], str]:
+def check_topology(esp: Path, device: Path, partuuid: str) -> tuple[dict, tuple[int, int], str, tuple]:
     if not esp.is_absolute() or esp.is_symlink() or not esp.is_dir() or esp.resolve() != esp:
         raise EspError("ESP must be an absolute, real mountpoint")
     if device.parent != Path("/dev/disk/by-id") or device.name in (".", ".."):
@@ -72,7 +75,7 @@ def check_topology(esp: Path, device: Path, partuuid: str) -> tuple[dict, tuple[
                   "PARTTYPE,PARTN", str(device)]).split()
     if len(fields) != 2 or fields[0].lower() != ESP_TYPE or not fields[1].isdigit():
         raise EspError("partition is not a GPT EFI System Partition")
-    return record, identity, fields[1]
+    return record, identity, fields[1], check_exclusive_readonly_mount(esp, "vfat")
 
 
 def file_sha256(path: Path) -> str:
@@ -190,7 +193,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         verify(args)
-    except (EspError, OSError) as error:
+    except (EspError, MountIsolationError, OSError) as error:
         print(f"ESP/boot-entry gate failed: {error}", file=sys.stderr)
         return 1
     print("ESP/boot-entry gate passed: pinned A/B UKIs, read-only GPT ESP, and UEFI entries agree")

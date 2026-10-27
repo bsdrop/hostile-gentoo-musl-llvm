@@ -673,23 +673,30 @@ certificate pin. The physical gate requires `--root-tree` to be an exact
 the mount source against the supplied `/dev/mapper/NAME`, the mapper's LUKS2
 UUID and sole underlying `/dev/disk/by-id/` device through device-mapper sysfs,
 and both filesystem UUID aliases. It rereads this topology after scanning the
-files, and rejects nested mounts below the selected root. It accepts only
+files, and rejects nested mounts below the selected root. The selected
+filesystem must have exactly one mount in the verifier's namespace, with both
+the mount and underlying superblock marked read-only in `/proc/self/mountinfo`.
+A read-only bind over a writable filesystem fails. It accepts only
 Gentoo's exact merged-`/usr` links for `/lib` and `/etc/os-release` within the
 reviewed paths. Under enforcing SELinux, the module verifier can give its
 private snapshot the standard `modules_object_t` label if `modinfo` initially
 cannot read it; it still checks the module bytes and PKCS#7 signatures. For a
 copied test tree, `--file-only` skips all mount/device proof and labels its
-result accordingly. A different writable mount of the same Btrfs
-filesystem, a privileged local adversary, or later changes can still mutate
-the candidate; the check does not make root userspace immutable or prove a
-physical boot.
+result accordingly. A writer in another mount namespace, raw block-device
+access, a privileged local adversary, or later changes can still mutate the
+candidate; the check does not make root userspace immutable or prove a
+physical boot. Run the production gate from an offline rescue environment
+with the target filesystem mounted once, genuinely read-only. For a dirty
+ext4 target, account for journal replay before claiming the device was not
+written during mounting; see [mount(8)](https://man7.org/linux/man-pages/man8/mount.8.html).
 The [release-pair trial](../artifacts/release-pair-gate-20261027.md) used a
 disposable signed UKI, 11 actual Gentoo modules and a read-only inspection of
 the present host's mount topology. A later full pass used the running Gentoo
 VM's real own-key UKI, LUKS2/Btrfs root and 13 signed modules from a private
 read-only bind mount, with a synthetic by-id name for its Virtio disk. The
-running root remained writable elsewhere, so this does not replace an
-offline hardware trial.
+[mount-isolation follow-up](../artifacts/mount-isolation-gate-20261027.md)
+correctly rejects that historical live-VM arrangement under the current
+production policy. A genuinely offline root still needs a full positive run.
 After copying both reviewed UKIs to the **real target ESP**, remount that ESP
 read-only with restrictive FAT file masks and check that its mounted partition,
 GPT EFI System Partition type, UEFI A/B entries and file hashes all agree.
@@ -710,14 +717,17 @@ gate and the release-pair gate, and before writing a one-shot `BootNext`. The
 known boot entry must be current and first in `BootOrder`; both active entries
 must point to their own UKI on the reviewed ESP; no `BootNext` may already be
 pending. The fallback path `EFI/BOOT/BOOTX64.EFI` must equal the known UKI.
-The ESP must be vfat, mounted read-only at the exact supplied mountpoint, and
-use a mask that makes UKIs root-only. A `rw` ESP or a different device fails.
+The ESP must be vfat, mounted read-only at the exact supplied mountpoint,
+with a read-only superblock and no other mount of that filesystem in the
+verifier's namespace. Its mask must make UKIs root-only. A `rw` ESP, a
+read-only bind over a writable ESP, or a different device fails.
 The [ESP/UEFI gate trial](../artifacts/physical-esp-boot-entry-gate-20261027.md)
 covers synthetic state, the present host's expected refusal, and a positive
 run against the running Gentoo VM's real ESP and OVMF A/B entries. That VM
 needed a namespace-local synthetic by-id alias because its Virtio disk has no
-one. The gate does not write NVRAM or prove that physical firmware actually
-followed the entry.
+one. The current isolation gate rejects that historical read-only bind trial;
+an offline read-only ESP needs a full positive run. The gate does not write
+NVRAM or prove that physical firmware actually followed the entry.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

@@ -104,3 +104,12 @@ mount and synthetic alias existed only for this trial. Thus the result proves
 the full production-mode **code path on a real Gentoo VM** but does not prove
 offline immutability or a physical by-id path. A separate offline target
 root on actual hardware still needs the same checks before booting it.
+
+## Mount isolation follow-up
+
+The [subsequent mount-isolation gate](mount-isolation-gate-20261027.md)
+requires the filesystem superblock itself to be read-only and excludes other
+mounts of that filesystem in the verifier's namespace. It now **rejects the
+read-only bind arrangement above**, so the historical pass is not a current
+production-mode positive result. The signed UKI, root-content and module
+checks from that run remain evidence for those components.
