@@ -252,6 +252,34 @@ the manifest came from the holder of this dedicated key, not that the source
 machine was uncompromised when it was signed. Continue to protect the disk
 with outer LUKS and keep a separately held recovery unlock secret.
 
+## Signed dm-verity sidecar for the current pair
+
+The [current-generation sidecar trial](../artifacts/keyed-verity-sidecar-20261027.md)
+prepared separate sector-padded root/home stream files and dm-verity hash
+trees without modifying the original signed bundles. Its signed
+[`VERITY-METADATA.json`](../config/backup/keyed-verity-20261027.meta.json)
+binds each root hash and salt to the original bundle-manifest and stream
+digests. The exact [sidecar profile](../config/backup/keyed-verity-20261027.files)
+and tracked [signed manifest](../config/backup/keyed-verity-20261027.SHA256SUMS)
+make those public parameters reviewable. The
+[`verify-recovery-verity.py`](../scripts/verify-recovery-verity.py) gate
+authenticates all three bundles, checks the root/home pairing, verifies zero
+padding and calls `veritysetup verify` for both trees:
+
+```sh
+taskset -c 4,5 nice -n 10 python3 scripts/verify-recovery-verity.py \
+  "$ROOT_BACKUP_DIR" "$HOME_BACKUP_DIR" "$VERITY_SIDECAR_DIR"
+```
+
+The [Linux dm-verity documentation](https://www.kernel.org/doc/html/latest/admin-guide/device-mapper/verity.html)
+describes the read-only block mapping and trusted-root-hash boundary. This
+trial verified the files on the host; it has **not** opened a mapping for
+this generation in a signed rescue boot. Its sidecar is a reflinked copy on
+the same backup filesystem, so replicate the complete signed bundles and
+sidecar to separately held encrypted media before treating them as a device
+loss recovery set. Keep the private signer and independent public-key pin
+separate from that media.
+
 ## Restore verification
 
 Boot a separately trusted rescue image, attach only the intended destination

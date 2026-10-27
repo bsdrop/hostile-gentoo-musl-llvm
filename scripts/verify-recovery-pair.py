@@ -83,7 +83,8 @@ def authenticate(bundle: Path, profile: Path, args: argparse.Namespace) -> dict:
             raise ValueError("malformed verifier result")
     except (ValueError, UnicodeEncodeError) as error:
         raise PairError(f"malformed verifier result: {bundle}") from error
-    print(f"Authenticated {len(authenticated['entries'])} files: {bundle}", flush=True)
+    if not args.json:
+        print(f"Authenticated {len(authenticated['entries'])} files: {bundle}", flush=True)
     return authenticated
 
 
@@ -95,6 +96,8 @@ def main() -> int:
     parser.add_argument("--trusted-key-sha256", default=TRUSTED_KEY_SHA256)
     parser.add_argument("--root-profile", type=Path, default=ROOT_PROFILE)
     parser.add_argument("--home-profile", type=Path, default=HOME_PROFILE)
+    parser.add_argument("--json", action="store_true",
+                        help="emit authenticated root/home digests and pairing as JSON")
     args = parser.parse_args()
     try:
         root = authenticate(args.root_bundle, args.root_profile, args)
@@ -110,7 +113,11 @@ def main() -> int:
     except (OSError, PairError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print(f"Authenticated paired root/home recovery generation: {actual.decode()}.")
+    if args.json:
+        print(json.dumps({"root": root, "home": home,
+                          "paired_home_manifest_sha256": actual.decode()}, sort_keys=True))
+    else:
+        print(f"Authenticated paired root/home recovery generation: {actual.decode()}.")
     return 0
 
 

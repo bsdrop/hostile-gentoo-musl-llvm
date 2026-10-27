@@ -73,6 +73,7 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/verify-pci-module-aliases.py",
                 "scripts/verify-firmware-set.py", "scripts/verify-firmware-license.py",
                 "scripts/verify-recovery-bundle.py", "scripts/verify-recovery-pair.py",
+                "scripts/verify-recovery-verity.py",
                 "scripts/publish-recovery-bundle.py")
 
 
@@ -124,6 +125,23 @@ def main() -> int:
              "-inkey", str(verity_key), "-in", str(verity_meta),
              "-sigfile", str(verity_sig)], capture_output=True).returncode:
         problems.append("recovery-stream-verity-20261026.meta: Ed25519 signature invalid")
+    keyed_meta = ROOT / "config/backup/keyed-verity-20261027.meta.json"
+    keyed_manifest = ROOT / "config/backup/keyed-verity-20261027.SHA256SUMS"
+    keyed_sig = ROOT / "config/backup/keyed-verity-20261027.SHA256SUMS.ed25519"
+    if hashlib.sha256(keyed_meta.read_bytes()).hexdigest() != \
+            "04ae8bd228be8114d6701d539400d43142b5c206fd65d2f6ab3e9b9971fe996e":
+        problems.append("keyed-verity-20261027.meta.json: pinned bytes changed")
+    if hashlib.sha256(keyed_manifest.read_bytes()).hexdigest() != \
+            "231a4e728a1d8b1888ab3976cd3dec492574a49ad3abf39a6eba735cad241eef":
+        problems.append("keyed-verity-20261027.SHA256SUMS: pinned bytes changed")
+    if b"04ae8bd228be8114d6701d539400d43142b5c206fd65d2f6ab3e9b9971fe996e  VERITY-METADATA.json" \
+            not in keyed_manifest.read_bytes().splitlines():
+        problems.append("keyed-verity-20261027.SHA256SUMS: metadata digest not bound")
+    if len(keyed_sig.read_bytes()) != 64 or subprocess.run(
+            ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
+             "-inkey", str(verity_key), "-in", str(keyed_manifest),
+             "-sigfile", str(keyed_sig)], capture_output=True).returncode:
+        problems.append("keyed-verity-20261027.SHA256SUMS: Ed25519 signature invalid")
     for page in pages:
         for target in re.findall(r"(?<!!)\[[^]]+\]\(([^)]+)\)", page.read_text()):
             if target.startswith(("https:", "http:", "mailto:", "#")):

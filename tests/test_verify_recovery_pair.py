@@ -1,6 +1,7 @@
 """The root bundle must name the exact signed home generation."""
 
 import hashlib
+import json
 import subprocess
 import sys
 import tempfile
@@ -51,19 +52,29 @@ class RecoveryPairTests(unittest.TestCase):
                         "-out", str(directory / "SHA256SUMS.ed25519")],
                        check=True, capture_output=True)
 
-    def verify(self):
+    def verify(self, *, json_output=False):
         return subprocess.run(
             [sys.executable, str(SCRIPT), str(self.root), str(self.home),
              "--trusted-key", str(self.public),
              "--trusted-key-sha256", hashlib.sha256(self.public.read_bytes()).hexdigest(),
              "--root-profile", str(self.root_profile),
-             "--home-profile", str(self.home_profile)],
+             "--home-profile", str(self.home_profile),
+             *(["--json"] if json_output else [])],
             capture_output=True, text=True)
 
     def test_matching_signed_generations_pass(self):
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(self.home_manifest_digest, result.stdout)
+
+    def test_json_reports_only_authenticated_pair(self):
+        result = self.verify(json_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["paired_home_manifest_sha256"], self.home_manifest_digest)
+        self.assertEqual(report["root"]["entries"]["root.bin"],
+                         hashlib.sha256((self.root / "root.bin").read_bytes()).hexdigest())
+        self.assertEqual(report["home"]["manifest_sha256"], self.home_manifest_digest)
 
     def test_individually_valid_bundles_from_different_generations_fail(self):
         (self.home / "home.bin").write_bytes(b"home generation B\n")

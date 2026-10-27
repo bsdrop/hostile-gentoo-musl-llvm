@@ -1,0 +1,5 @@
+root.send.padded
+root.hash
+home.send.padded
+home.hash
+VERITY-METADATA.json

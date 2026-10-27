@@ -245,6 +245,10 @@ still share the same physical backup disk.
 The [current-generation stream check](artifacts/keyed-stream-bound-receive-20261027.md)
 hashes the exact signed root-stream bytes as they are sent to `btrfs receive`;
 the VM restore stops before making a writable root if that pipeline fails.
+A [signed root/home dm-verity sidecar](artifacts/keyed-verity-sidecar-20261027.md)
+now binds padded copies of both streams to hash trees and the original paired
+manifests. Host verification and one-byte rejection passed; a current-generation
+rescue VM mapping and cold restore remain to be tested.
 A [signed rescue UKI trial](artifacts/btrfs-signed-rescue-20261026.md) then
 unlocked the reflinked LUKS root, inspected it read-only, and received the
 authenticated stream on a separate Btrfs test disk. Its maintenance shell
