@@ -19,7 +19,11 @@ also lists bridge names and states without MAC addresses for firewall and
 libvirt planning. It
 never selects or formats a disk. The script was exercised on a UEFI
 AMD/AMDGPU/NVMe host on 2026-10-25; that validates the inventory script only, not Gentoo on that
-hardware. Inspect **all** CPUs, the exact GPU PCI ID and generation, storage controller, input
+hardware. Its sysfs section records numeric PCI IDs and the drivers bound by
+the **currently running host** for display, storage, network and USB controllers,
+even if `lspci` is unavailable. A bound host driver is a useful clue, not proof
+that the Gentoo kernel, firmware or initramfs will support that device. Inspect
+**all** CPUs, the exact GPU PCI ID and generation, storage controller, input
 devices for the LUKS prompt, Wi-Fi/NIC firmware, and the firmware's key-enrollment UI separately.
 Use stable `/dev/disk/by-id/` identities during any future installer preflight; a guessed
 `/dev/sdX` is unacceptable for a destructive host operation.

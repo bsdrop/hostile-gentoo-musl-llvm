@@ -46,8 +46,25 @@ echo '=== PCI display, storage, network, and USB controllers ==='
 if command -v lspci >/dev/null 2>&1; then
   lspci -nn | grep -Ei 'VGA|3D controller|Display controller|Non-Volatile memory|SATA|RAID|Ethernet|Network controller|USB controller' || true
 else
-  echo 'pciutils/lspci unavailable; inspect /sys/bus/pci/devices before choosing a profile'
+  echo 'pciutils/lspci unavailable; numeric IDs and bound drivers follow from sysfs'
 fi
+echo '=== PCI IDs and currently bound host drivers (sysfs; no serials) ==='
+for pci_device in /sys/bus/pci/devices/*; do
+  [[ -f $pci_device/class && -r $pci_device/vendor && -r $pci_device/device ]] || continue
+  pci_class=$(< "$pci_device/class")
+  case $pci_class in
+    0x01*|0x02*|0x03*|0x0c03*) ;;
+    *) continue ;;
+  esac
+  pci_driver=unbound
+  if [[ -L $pci_device/driver ]]; then
+    pci_driver_path=$(readlink -f -- "$pci_device/driver" 2>/dev/null || true)
+    [[ -z $pci_driver_path ]] || pci_driver=${pci_driver_path##*/}
+  fi
+  printf '%s class=%s id=%s:%s driver=%s\n' \
+    "${pci_device##*/}" "$pci_class" "$(< "$pci_device/vendor")" \
+    "$(< "$pci_device/device")" "$pci_driver"
+done
 
 echo '=== Block devices (names, sizes, transport, model; no serials) ==='
 lsblk -dn -o NAME,SIZE,TYPE,TRAN,MODEL
