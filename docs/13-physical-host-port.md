@@ -930,6 +930,10 @@ then reached OpenRC login on a newly sealed physical-module B image and
 rejected a missing encrypted resolver state file before pivot. Its state
 layout and keys remain VM-only, and the real-host update and rollback gates
 are still open.
+A later [read-only live service gate](../artifacts/physical-verity-live-boot-gate-20261027.md)
+also passed in a confined postboot console session on the own-key NVMe clone,
+checking firmware anchors, dm-verity/LUKS, encrypted state, audit and signed
+modules. It does not close the physical host or A/B recovery boundary.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

@@ -77,9 +77,12 @@ That probe stops before normal init. A separate
 [`--physical-verity-service-trial`](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
 reached OpenRC login with encrypted writable state, and a missing resolver
 file stopped before pivot. It still uses a fixed disposable VM state layout.
-A physical release needs complete content and policy audit, a live postboot
-gate, production state and key enrollment, and an actual host A/B recovery
-transaction.
+A [live postboot gate](../artifacts/physical-verity-live-boot-gate-20261027.md)
+now passed on a separate own-key NVMe clone, checking the running root and
+state chain; its wrong independent root UUID test failed. A physical release
+still needs complete content and policy audit, a signed or independently
+protected gate transport, production state and key enrollment, and an actual
+host A/B recovery transaction.
 
 The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
 the real host tools. The intact candidate passes; a changed data block, a

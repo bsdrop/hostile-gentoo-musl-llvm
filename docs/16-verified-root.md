@@ -190,8 +190,15 @@ modules and a distinct ext4 UUID, sealed a new root hash and signed a separate
 own-key UKI. It reached OpenRC login from read-only dm-verity root with
 encrypted `/var` and `/home`, tmpfs `/tmp`, and a checked resolver bind.
 Removing the resolver file only in another encrypted-state clone was rejected
-before pivot. This remains a disposable VM-state layout, and no physical-host
-service release or postboot verified-root gate has passed.
+before pivot. This remains a disposable VM-state layout. At that stage no
+physical-host service release or postboot verified-root gate had passed.
+A [live postboot follow-up](../artifacts/physical-verity-live-boot-gate-20261027.md)
+then logged into the physical-profile service clone as confined `sysadm_t`
+and checked exact own-key UEFI anchors, the running dm-verity/LUKS loop chain,
+root hash, encrypted state mounts, audit counters and 13 signed modules. A
+wrong independently supplied ext4 UUID failed. The gate's test transport was
+an extra hash-pinned ESP directory; physical hardware and the release
+promotion transaction remain unproven.
 
 The VM trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root
