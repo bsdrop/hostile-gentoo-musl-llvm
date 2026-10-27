@@ -19,7 +19,7 @@ also lists bridge names and states without MAC addresses for firewall and
 libvirt planning. It
 never selects or formats a disk. The script was exercised on a UEFI
 AMD/AMDGPU/NVMe host on 2026-10-25; that validates the inventory script only, not Gentoo on that
-hardware. Its sysfs section records numeric PCI IDs and the drivers bound by
+hardware. Its sysfs section records numeric PCI IDs, exact modaliases and the drivers bound by
 the **currently running host** for display, storage, network and USB controllers,
 even if `lspci` is unavailable. A bound host driver is a useful clue, not proof
 that the Gentoo kernel, firmware or initramfs will support that device. Inspect
@@ -102,14 +102,38 @@ KVM backend to be disabled. `--physical-only` rejects the Virtio DRM display
 driver as well as the other guest-only Virtio paths.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
-matches that driver. A module-capable kernel must also supply an exact
+matches that driver. After `modules_install` and `depmod`, run the
+[PCI module-alias gate](../scripts/verify-pci-module-aliases.py) against the
+**candidate kernel's** `modules.alias` and each reviewed GPU or NIC PCI
+address. It compares the device's sysfs modalias with the aliases exported
+by loadable modules; it never loads them. On the inventoried AMD/Realtek host,
+the read-only check is:
+
+```sh
+python3 scripts/verify-pci-module-aliases.py \
+  --alias-file /path/to/candidate/lib/modules/RELEASE/modules.alias \
+  --device 0000:07:00.0=amdgpu --device 0000:04:00.0=r8169
+```
+
+Use `--modalias EXACT_PCI_MODALIAS=MODULE` with a reviewed preflight record
+when the build machine cannot see the target PCI bus. The alias
+gate only covers **loadable modules**, so it does not prove built-in storage
+or input drivers. A matching alias does not prove that firmware exists, that
+the module is signed, or that the card works on a real boot; use the existing
+signature and firmware checks, then test the actual hardware. A module-capable
+kernel must also supply an exact
 `--module-allowlist` of `CONFIG_` symbols resolved to `m`; an unexpected
 or missing modular **Kconfig symbol** fails the gate. Some symbols emit
 more than one `.ko`, so also verify the installed paths and signatures
 against a separate file allowlist after `modules_install`. Out-of-tree NVIDIA
-modules need a separate source, signature and runtime review. Repeat `--gpu` for a hybrid laptop and `--input` for an
-independent unlock keyboard path. For the current host inventory, the
-candidate-only check is:
+modules need a separate source, signature and runtime review. Repeat `--gpu`
+for a hybrid laptop and `--input` for an independent unlock keyboard path.
+
+The [host-kernel alias trial](../artifacts/pci-module-alias-gate-20261027.md)
+shows the new gate accepting the inventoried AMD and Realtek devices and
+rejecting i915 for the AMD GPU. It does not test a Gentoo candidate.
+
+For the current host inventory, the candidate-only config check is:
 
 ```sh
 python3 scripts/verify-physical-kernel-config.py \

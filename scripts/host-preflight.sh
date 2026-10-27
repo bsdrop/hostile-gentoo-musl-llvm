@@ -61,9 +61,11 @@ for pci_device in /sys/bus/pci/devices/*; do
     pci_driver_path=$(readlink -f -- "$pci_device/driver" 2>/dev/null || true)
     [[ -z $pci_driver_path ]] || pci_driver=${pci_driver_path##*/}
   fi
-  printf '%s class=%s id=%s:%s driver=%s\n' \
+  pci_modalias=unavailable
+  [[ ! -r $pci_device/modalias ]] || pci_modalias=$(< "$pci_device/modalias")
+  printf '%s class=%s id=%s:%s driver=%s modalias=%s\n' \
     "${pci_device##*/}" "$pci_class" "$(< "$pci_device/vendor")" \
-    "$(< "$pci_device/device")" "$pci_driver"
+    "$(< "$pci_device/device")" "$pci_driver" "$pci_modalias"
 done
 
 echo '=== Block devices (names, sizes, transport, model; no serials) ==='
