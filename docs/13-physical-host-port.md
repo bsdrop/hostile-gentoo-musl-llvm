@@ -664,6 +664,11 @@ profile rejection and VM compatibility; it is not a signed physical-host boot. T
 signer does not make the root-slot and ESP update atomic.
 The [initrd gate record](../artifacts/physical-initrd-signing-gate-20261027.md)
 shows both existing private VM archives rejected even with their correct hashes.
+An [end-to-end private signing trial](../artifacts/physical-uki-signing-trial-20261027.md)
+then signed the actual physical-only kernel and Btrfs initrd with a disposable
+tmpfs db key and random test UUIDs. Its copied UKI passed the postcopy gate;
+wrong pins, tampered bytes and a tampered image with a matching new hash were
+rejected. No real firmware trusted that test key and no target root was booted.
 Before publishing a normal UKI, and again against the file copied to the ESP,
 run the read-only [signed UKI verifier](../scripts/verify-signed-uki.py):
 

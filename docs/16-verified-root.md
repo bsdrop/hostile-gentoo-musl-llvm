@@ -159,6 +159,10 @@ The first physical-only build could not consume the current host's `.zst`
 AMDGPU files. A [distinct zstd-enabled build](../artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
 passed the 14-file host hash/format gate; it still has not booted on the
 physical GPU.
+That kernel was later used in a
+[normal Btrfs/LUKS UKI signing trial](../artifacts/physical-uki-signing-trial-20261027.md).
+The signed trial initrd contains no physical verified-root manifest or hook;
+this does not exercise dm-verity at boot.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root
