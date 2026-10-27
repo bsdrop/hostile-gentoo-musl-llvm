@@ -27,6 +27,8 @@ class Member:
     nlink: int
     offset: int
     size: int
+    rdev_major: int
+    rdev_minor: int
 
 
 def bounded_file(path: Path) -> bytes:
@@ -109,8 +111,9 @@ def parse_newc(archive: bytes) -> dict[str, Member]:
             fields = [int(header[index:index + 8], 16) for index in range(0, 104, 8)]
         except ValueError as error:
             raise InitrdError("initrd has malformed newc fields") from error
-        mode, uid, gid, nlink, size, namesize = (
-            fields[1], fields[2], fields[3], fields[4], fields[6], fields[11])
+        mode, uid, gid, nlink, size, rdev_major, rdev_minor, namesize = (
+            fields[1], fields[2], fields[3], fields[4], fields[6],
+            fields[9], fields[10], fields[11])
         if not 1 <= namesize <= 4096 or size > MAX_UNCOMPRESSED:
             raise InitrdError("initrd member exceeds a reviewed size bound")
         name_start = offset + 110
@@ -141,6 +144,7 @@ def parse_newc(archive: bytes) -> dict[str, Member]:
             return members
         if name in members:
             raise InitrdError(f"initrd has a duplicate member: {name}")
-        members[name] = Member(mode, uid, gid, nlink, data_start, size)
+        members[name] = Member(mode, uid, gid, nlink, data_start, size,
+                               rdev_major, rdev_minor)
         if len(members) > 50000:
             raise InitrdError("initrd has too many members")

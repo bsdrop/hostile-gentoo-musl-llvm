@@ -640,12 +640,15 @@ the efivarfs gate, and requires a resolved config with only the selected modular
 symbols. The
 [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py) requires the independently
 recorded compressed initrd SHA-256, opens the bounded zstd/newc archive, requires executable
-LUKS and SELinux boot hooks, and rejects VM Dracut modules and the verified-root trial hooks.
+LUKS and SELinux boot hooks plus exact console/random device nodes, and rejects VM Dracut
+modules, embedded `.ko` files, key/login paths, boot-command overrides, and the
+verified-root trial hooks.
 The signer checks the same pin against the resulting signed `.initrd` section before publishing
 the UKI. Derive the reviewed pin from the exact private export in a separate review record;
 `SHA256SUMS` inside that export is an integrity manifest, not an independent approval. The
 existing private VM initrds fail this physical gate. A newly built, hardware-specific physical
-initrd and a real boot still need testing; the gate does not prove device support or approve a
+initrd passed this static gate in an [isolated Gentoo clone](../artifacts/physical-initrd-hvz-build-20261027.md),
+but a real hardware boot still needs testing; the gate does not prove device support or approve a
 physical verified-root design. For a candidate that passes the gate, run it with
 `--inventory` and retain its deterministic per-member mode, owner, size, and SHA-256 JSON
 outside the target disk. Inspect boot hooks and policy files against their reviewed sources;

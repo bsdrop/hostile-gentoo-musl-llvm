@@ -21,6 +21,11 @@ REQUIRED = (
     "var/lib/dracut/hooks/pre-pivot/50-selinux-loadpolicy.sh",
 )
 FORBIDDEN_MODULES = {"qemu", "qemu-net", "virtfs", "virtiofs", "resume"}
+DEVICES = {"dev/console": (5, 1), "dev/null": (1, 3),
+           "dev/kmsg": (1, 11), "dev/random": (1, 8), "dev/urandom": (1, 9)}
+SENSITIVE_NAME = re.compile(
+    r"(?:^|/)(?:authorized_keys|luks-key|luks-test-key|signing_key\.pem|"
+    r"ssh_host_[^/]*_key(?:\.pub)?|(?:pk|kek|db)\.key)(?:$|/)", re.I)
 
 
 def inspect(archive: bytes, root_fs: str) -> dict[str, int | list[str]]:
@@ -49,13 +54,29 @@ def inspect(archive: bytes, root_fs: str) -> dict[str, int | list[str]]:
         required_modules.add("btrfs")
     if not required_modules.issubset(module_names):
         raise InitrdError("initrd lacks required LUKS, root or SELinux dracut modules")
+    if root_fs == "ext4" and "btrfs" in module_names:
+        raise InitrdError("ext4 physical initrd unexpectedly contains the Btrfs dracut module")
     forbidden_modules = [name for name in module_names
                          if name in FORBIDDEN_MODULES or name.startswith(("systemd", "virtio"))]
     if forbidden_modules:
         raise InitrdError(f"physical initrd contains VM, resume or systemd modules: {forbidden_modules}")
+    for path, (major, minor) in DEVICES.items():
+        member = members.get(path)
+        if (member is None or not stat.S_ISCHR(member.mode) or
+                stat.S_IMODE(member.mode) != 0o600 or
+                member.uid != 0 or member.gid != 0 or member.nlink != 1 or
+                member.size != 0 or
+                (member.rdev_major, member.rdev_minor) != (major, minor)):
+            raise InitrdError(f"missing or unsafe initrd device node: {path}")
     for path, member in members.items():
         if member.uid != 0 or member.gid != 0:
             raise InitrdError(f"physical initrd has a non-root-owned member: {path}")
+        if path.endswith((".ko", ".ko.zst", ".ko.xz", ".ko.gz")):
+            raise InitrdError(f"physical initrd unexpectedly embeds a kernel module: {path}")
+        if path in ("etc/crypttab", "etc/fstab") or path.startswith("etc/cmdline.d/"):
+            raise InitrdError(f"physical initrd contains an embedded boot override: {path}")
+        if SENSITIVE_NAME.search(path) or path.startswith("secure-migrate/"):
+            raise InitrdError(f"physical initrd contains a sensitive key or login path: {path}")
         if (path.startswith("etc/gentooshit-verified-root/") or
                 path.endswith("-trial.sh") or
                 "gentooshit-verified-" in path or
@@ -82,6 +103,7 @@ def verify(initrd: Path, approved_sha256: str, root_fs: str,
         report["inventory"] = [
             {"path": path, "mode": f"{member.mode:07o}", "uid": member.uid,
              "gid": member.gid, "nlink": member.nlink, "size": member.size,
+             "rdev_major": member.rdev_major, "rdev_minor": member.rdev_minor,
              "sha256": hashlib.sha256(
                  memoryview(archive)[member.offset:member.offset + member.size]).hexdigest()}
             for path, member in sorted(parse_newc(archive).items())]

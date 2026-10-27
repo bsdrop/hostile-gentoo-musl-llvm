@@ -8,7 +8,9 @@ accepted whatever `initramfs.img` the same export manifest described. It now
 requires an **independently reviewed SHA-256** for the compressed initrd. The
 new `verify-physical-initrd.py` opens a bounded zstd/newc archive, checks
 root-owned executable LUKS/SELinux boot components and the Dracut module
-inventory, and rejects VM, resume, systemd, and verified-root trial inputs.
+inventory and standard console/random device numbers. It rejects VM, resume,
+systemd, and verified-root trial inputs, embedded kernel modules, boot-command
+overrides, and common private-key or SSH login paths.
 An optional `--inventory` emits every CPIO member's path, mode, owner, size,
 and SHA-256 for a separate human review record.
 The physical builder refuses a missing or malformed pin before signing.
@@ -51,7 +53,9 @@ members; service-v2 expanded to 30,681,088 bytes with 1,005 members.
 - `python3 scripts/check-repo.py`: passed, including the unchanged README AI
   disclaimer digest. `bash -n`, `py_compile`, and `git diff --check` passed.
 
-This is a signing-input gate, not a physical boot result. No physical initrd
-has passed it, no physical verified-root manifest or recovery protocol has
-been approved, and no Intel, AMD, or NVIDIA target has booted this candidate.
-The existing libvirt VM and other workloads were left running.
+This is a signing-input gate, not a physical boot result. A later
+[physical-kernel-target Btrfs initrd build](physical-initrd-hvz-build-20261027.md)
+passed it in an isolated Gentoo VM. No physical verified-root manifest or
+recovery protocol has been approved, and no Intel, AMD, or NVIDIA target has
+booted this candidate. The existing libvirt VM and other workloads were left
+running.
