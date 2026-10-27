@@ -626,6 +626,7 @@ GENTOO_KEY_DIR="$PHYSICAL_SIGNING_KEY_DIR" scripts/build-exported-uki.sh \
   --network-driver CONFIG_R8169 --only-net-vendor CONFIG_NET_VENDOR_REALTEK \
   --module-allowlist config/hardware/physical-amd-r8169-modules.allow \
   --host-kvm amd --require-nft-nat \
+  --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
   --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
   --kernel-sha256 "$REVIEWED_KERNEL_SHA256" \
   --initrd-sha256 "$REVIEWED_INITRD_SHA256"
@@ -640,6 +641,9 @@ verifies the db certificate against the independently recorded **DER** digest al
 the efivarfs gate, and requires a resolved config with only the selected modular Kconfig
 symbols. The physical signer also requires the independently recorded exact bzImage
 SHA-256 from its build/review record and checks it again inside the signed `.linux` section.
+Supply LUKS2 and filesystem UUIDs inventoried from the **intended target device**
+separately from the export. The signer requires distinct canonical values and refuses a
+cmdline redirected to different UUIDs, even when its export manifest has been recomputed.
 The
 [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py) requires the independently
 recorded compressed initrd SHA-256, opens the bounded zstd/newc archive, requires executable
@@ -670,7 +674,8 @@ shows both existing private VM archives rejected even with their correct hashes.
 An [end-to-end private signing trial](../artifacts/physical-uki-signing-trial-20261027.md)
 then signed the actual physical-only kernel and Btrfs initrd with a disposable
 tmpfs db key and random test UUIDs. A second run exercised the required
-independent bzImage pin. Its copied UKI passed the postcopy gate;
+independent bzImage pin; a third exercised the separate storage-identity
+arguments. Its copied UKI passed the postcopy gate;
 wrong pins, tampered bytes and a tampered image with a matching new hash were
 rejected. No real firmware trusted that test key and no target root was booted.
 Before publishing a normal UKI, and again against the file copied to the ESP,

@@ -70,6 +70,35 @@ tmpfs directory were again removed after signing.
 | Same certificate DER identity | `9d8246af918c2818fe656e3d77cc890a358f7a25acd8ea8e32020e9ba6a` |
 | New private signing log | `a485974f4c8599d059c80609f2a255b6ebe574f9581b8717f97a404ecc170dee` |
 
+## Independent storage-identity follow-up
+
+The physical signer originally extracted the LUKS and root UUIDs from the
+exported command line and used those same values to fill its template. An
+export rewritten to point at a different disk could therefore be internally
+consistent. The physical profile now requires separate `--luks-uuid` and
+`--root-uuid` arguments. It rejects missing, malformed, nil or identical
+UUIDs and compares both with the exported command line before signing.
+For an actual host, take these values from the independently inventoried
+target LUKS2 header and mounted root filesystem, outside the candidate export.
+
+The same test-only six-input export was signed a third time with another
+disposable tmpfs db key and its two matching UUID arguments. A different
+but valid `--root-uuid` failed with no output UKI. A rehashed export whose
+command line redirected the root was separately rejected by the unit test.
+The correct-identity output and a distinct reflink postcopy inode passed the
+full signed-UKI gate with both payload hashes and both UUIDs:
+
+| UUID-bound follow-up output | SHA-256 / result |
+| --- | --- |
+| Signed UKI and postcopy, 23,805,976 bytes | `17650d36a57cae7ff28b4573608c90b7eef68a19a5735300ed309a38a2791a88` |
+| Disposable db public certificate PEM file | `f05daa3af3af528fb692f4a00c95757c35e453407194c0c99686739441db35c0` |
+| Same certificate DER identity | `da0d411b6ce0d600d538a6292336269b44ec8bb2b2bac5ccdf972a789cbe44be` |
+| Private signing log | `8402d7dae2b6e165bc75f543fa16af07f37e3e6ff82673688dec15af1a01ef2f` |
+
+These trial UUIDs were generated during private export setup; this run proves
+the comparison path and does not claim an independent physical inventory.
+The third tmpfs private key and directory were removed after signing.
+
 This is an end-to-end **signing pipeline** trial. The test key is not enrolled
 in real firmware, the random UUIDs name no reviewed target root, the UKI
 was not installed, and the physical-only kernel cannot be proven bootable by

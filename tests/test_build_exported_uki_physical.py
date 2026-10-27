@@ -15,6 +15,8 @@ SCRIPT = ROOT / "scripts/build-exported-uki.sh"
 MODULES = ROOT / "config/hardware/physical-amd-r8169-modules.allow"
 HOST_CONFIG = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly.config"
 GUEST_CONFIG = ROOT / "artifacts/kernel-configs/physical-amd-pamd4.config"
+LUKS_UUID = "506514ef-8692-449b-9ee6-6d6114f2160e"
+ROOT_UUID = "7562d444-b585-4afb-9228-09dfa5e1965f"
 
 
 class PhysicalUkiBuilderTests(unittest.TestCase):
@@ -54,8 +56,11 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.export = self.directory / "export"
         self.export.mkdir(mode=0o700)
         self.output = self.directory / "physical.efi"
+        cmdline = (ROOT / "config/secure-boot.cmdline.template").read_text()
+        cmdline = cmdline.replace("__LUKS_UUID__", LUKS_UUID).replace(
+            "__ROOT_UUID__", ROOT_UUID)
         contents = {"kernel": b"synthetic kernel\n", "initramfs.img": b"synthetic initrd\n",
-                    "boot.cmdline": b"synthetic cmdline\n", "os-release": b"ID=synthetic\n",
+                    "boot.cmdline": cmdline.encode(), "os-release": b"ID=synthetic\n",
                     "uname": b"7.3.0-synthetic-strict\n"}
         for name, content in contents.items():
             path = self.export / name
@@ -78,7 +83,8 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         (self.export / "SHA256SUMS").chmod(0o600)
 
     def run_builder(self, *, key_dir=None, pin=None, kernel_pin="auto",
-                    initrd_pin="auto", extra=()):
+                    initrd_pin="auto", luks_uuid=LUKS_UUID, root_uuid=ROOT_UUID,
+                    extra=()):
         env = os.environ.copy()
         env["XDG_STATE_HOME"] = str(self.state)
         env["GENTOO_KEY_DIR"] = str(key_dir or self.key_dir)
@@ -94,6 +100,8 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                    "--module-allowlist", str(MODULES),
                    "--host-kvm", "amd", "--require-nft-nat",
                    "--db-cert-der-sha256", pin or self.pin,
+                   *(("--luks-uuid", luks_uuid) if luks_uuid else ()),
+                   *(("--root-uuid", root_uuid) if root_uuid else ()),
                    *(("--kernel-sha256", kernel_pin) if kernel_pin else ()),
                    *(("--initrd-sha256", initrd_pin) if initrd_pin else ()), *extra)
         return subprocess.run(command, env=env, capture_output=True, text=True)
@@ -131,7 +139,7 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
             with self.subTest(pin=pin):
                 result = self.run_builder(initrd_pin=pin)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("independent db DER, kernel and initrd SHA-256 pins", result.stderr)
+                self.assertIn("kernel and initrd SHA-256 pins", result.stderr)
                 self.assertFalse(self.output.exists())
 
     def test_missing_or_wrong_independent_kernel_pin_is_rejected(self):
@@ -142,9 +150,43 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                 if pin == "0" * 64:
                     self.assertIn("Physical kernel differs", result.stderr)
                 else:
-                    self.assertIn("independent db DER, kernel and initrd SHA-256 pins",
+                    self.assertIn("kernel and initrd SHA-256 pins",
                                   result.stderr)
                 self.assertFalse(self.output.exists())
+
+    def test_physical_signing_requires_independent_storage_identities(self):
+        cases = ((None, ROOT_UUID), (LUKS_UUID, None),
+                 ("A" + LUKS_UUID[1:], ROOT_UUID),
+                 (ROOT_UUID, ROOT_UUID),
+                 ("00000000-0000-0000-0000-000000000000", ROOT_UUID))
+        for luks_uuid, root_uuid in cases:
+            with self.subTest(luks_uuid=luks_uuid, root_uuid=root_uuid):
+                result = self.run_builder(luks_uuid=luks_uuid, root_uuid=root_uuid)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("independent LUKS/root UUIDs", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_different_storage_identities_fail_before_kernel_binding(self):
+        other = "44e1c7df-4f1b-43ca-b385-8d42f3c76e00"
+        for identities in ({"root_uuid": other}, {"luks_uuid": other}):
+            with self.subTest(identities=identities):
+                result = self.run_builder(**identities)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("different LUKS or root UUIDs", result.stderr)
+                self.assertNotIn("bzImage verification failed", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_rehashed_export_cannot_redirect_the_signed_root(self):
+        cmdline = self.export / "boot.cmdline"
+        changed = cmdline.read_text().replace(
+            ROOT_UUID, "44e1c7df-4f1b-43ca-b385-8d42f3c76e00")
+        cmdline.write_text(changed)
+        cmdline.chmod(0o600)
+        self.use_config(HOST_CONFIG)
+        result = self.run_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("different LUKS or root UUIDs", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_physical_profile_refuses_rescue_shell(self):
         result = self.run_builder(extra=("--rescue-pre-mount",))

@@ -6,11 +6,12 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 usage() {
   echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial|--verified-root-service-v2-trial]" >&2
   echo '       B trial: --root-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
-  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
+  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
 PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
+EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
 ROOT_AUDIT_BUNDLE='' AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
 REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
 INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
@@ -40,6 +41,8 @@ while (($#)); do
     --require-nft-nat) REQUIRE_NFT_NAT=1; shift;;
     --firmware-zstd-only) FIRMWARE_ZSTD_ONLY=1; shift;;
     --db-cert-der-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; DB_DER_PIN=$2; shift 2;;
+    --luks-uuid) [[ $# -ge 2 ]] || { usage; exit 2; }; EXPECTED_LUKS_UUID=$2; shift 2;;
+    --root-uuid) [[ $# -ge 2 ]] || { usage; exit 2; }; EXPECTED_ROOT_UUID=$2; shift 2;;
     --kernel-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; KERNEL_PIN=$2; shift 2;;
     --initrd-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; INITRD_PIN=$2; shift 2;;
     *) usage; exit 2;;
@@ -50,6 +53,7 @@ done
   echo "Refusing to replace existing UKI: $OUTPUT" >&2; exit 1
 }
 [[ "$ROOT_FS" == ext4 || "$ROOT_FS" == btrfs ]] || { usage; exit 2; }
+uuid_pattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 (( VERIFIED_ROOT_TRIAL + VERIFIED_ROOT_SERVICE_TRIAL + VERIFIED_ROOT_SERVICE_V2_TRIAL <= 1 )) || {
   echo 'Select exactly one verified-root trial profile' >&2; exit 2
 }
@@ -65,8 +69,12 @@ if [[ $PROFILE == physical ]]; then
      ${#GPUS[@]} -gt 0 && ${#NETWORK[@]} -gt 0 && ${#NET_VENDORS[@]} -gt 0 &&
      $DB_DER_PIN =~ ^[0-9a-f]{64}$ && $KERNEL_PIN =~ ^[0-9a-f]{64}$ &&
      $INITRD_PIN =~ ^[0-9a-f]{64}$ &&
+     $EXPECTED_LUKS_UUID =~ ^$uuid_pattern$ && $EXPECTED_ROOT_UUID =~ ^$uuid_pattern$ &&
+     $EXPECTED_LUKS_UUID != $EXPECTED_ROOT_UUID &&
+     $EXPECTED_LUKS_UUID != 00000000-0000-0000-0000-000000000000 &&
+     $EXPECTED_ROOT_UUID != 00000000-0000-0000-0000-000000000000 &&
      -n ${GENTOO_KEY_DIR:-} ]] || {
-    echo 'Physical signing needs explicit hardware, independent db DER, kernel and initrd SHA-256 pins, and GENTOO_KEY_DIR; rescue mode is separate; verified-root trial is VM-only' >&2; exit 2
+    echo 'Physical signing needs explicit hardware, independent LUKS/root UUIDs, db DER, kernel and initrd SHA-256 pins, and GENTOO_KEY_DIR; rescue mode is separate; verified-root trial is VM-only' >&2; exit 2
   }
   VM_KEY_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/gentooshit-secureboot
   [[ -d $GENTOO_KEY_DIR && ! -L $GENTOO_KEY_DIR &&
@@ -89,6 +97,7 @@ else
      ${#NETWORK[@]} -eq 0 && ${#NET_VENDORS[@]} -eq 0 && ${#DISABLED[@]} -eq 0 &&
      -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $DB_DER_PIN &&
      -z $KERNEL_PIN && -z $INITRD_PIN &&
+     -z $EXPECTED_LUKS_UUID && -z $EXPECTED_ROOT_UUID &&
      $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 ]] || {
     echo 'Physical hardware options require --physical-profile' >&2; exit 2
   }
@@ -205,10 +214,7 @@ else
     echo 'Module-free kernel still embeds an external trust anchor' >&2; exit 1
   }
 fi
-python3 "$REPO/scripts/verify-bzimage-config.py" \
-  --kernel "$EXPORT/kernel" --config "$EXPORT/kernel.config" --uname "$EXPORT/uname"
 cmdline="$(<"$EXPORT/boot.cmdline")"
-uuid_pattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 [[ "$cmdline" =~ (^|[[:space:]])rd\.luks\.uuid=($uuid_pattern)([[:space:]]|$) ]] || {
   echo 'Kernel command line lacks a canonical LUKS UUID' >&2; exit 1
 }
@@ -217,11 +223,18 @@ luks_uuid="${BASH_REMATCH[2]}"
   echo 'Kernel command line lacks a canonical root UUID' >&2; exit 1
 }
 root_uuid="${BASH_REMATCH[2]}"
+if [[ $PROFILE == physical ]]; then
+  [[ $luks_uuid == "$EXPECTED_LUKS_UUID" && $root_uuid == "$EXPECTED_ROOT_UUID" ]] || {
+    echo 'Kernel command line targets different LUKS or root UUIDs than the independent physical inventory' >&2; exit 1
+  }
+fi
 cmp -s "$EXPORT/boot.cmdline" <(sed -e "s/__LUKS_UUID__/$luks_uuid/g" \
   -e "s/__ROOT_UUID__/$root_uuid/g" \
   -e "s/rootflags=subvol=@ ro/rootflags=subvol=$ROOT_SUBVOL ro/" "$CMDLINE_TEMPLATE") || {
   echo 'Kernel command line differs from the reviewed template' >&2; exit 1
 }
+python3 "$REPO/scripts/verify-bzimage-config.py" \
+  --kernel "$EXPORT/kernel" --config "$EXPORT/kernel.config" --uname "$EXPORT/uname"
 if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   trial_profile=full-v1
   (( ! VERIFIED_ROOT_SERVICE_TRIAL )) || trial_profile=service-v1
