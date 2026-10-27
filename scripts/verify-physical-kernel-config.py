@@ -79,6 +79,13 @@ ROOT_FS = {
         "CONFIG_BTRFS_EXPERIMENTAL": "n",
     },
 }
+VERIFIED_ROOT = {
+    "CONFIG_DM_BUFIO": "y",
+    "CONFIG_DM_VERITY": "y",
+    "CONFIG_EXT4_FS": "y",
+    "CONFIG_DM_VERITY_VERIFY_ROOTHASH_SIG": "n",
+    "CONFIG_DM_VERITY_FEC": "n",
+}
 INPUT = {
     "usb": {
         "CONFIG_USB": "y",
@@ -123,6 +130,24 @@ def read_allowlist(path: Path) -> set[str]:
     return symbols
 
 
+def verified_root_problems(values: dict[str, str], backing: str) -> list[str]:
+    """Require the signed-UKI dm-verity path before permitting a physical candidate."""
+    if backing not in ("files", "partitions"):
+        raise ValueError(f"unknown verified-root backing: {backing}")
+    required = dict(VERIFIED_ROOT)
+    if backing == "files":
+        required["CONFIG_BLK_DEV_LOOP"] = "y"
+        # The reviewed file-backed layout finds its data and hash-tree files
+        # inside a LUKS/Btrfs store before mounting the verified ext4 image.
+        required.update(ROOT_FS["btrfs"])
+    problems = []
+    for symbol, expected in required.items():
+        actual = values.get(symbol, "n" if expected == "n" else "absent")
+        if actual != expected:
+            problems.append(f"{symbol}: verified root needs {expected}, found {actual}")
+    return problems
+
+
 def check_config(values: dict[str, str], storage: str, inputs: list[str],
                  gpus: list[str], network: list[str],
                  module_allowlist: set[str] | None = None,
@@ -131,7 +156,8 @@ def check_config(values: dict[str, str], storage: str, inputs: list[str],
                  net_vendors: set[str] | None = None,
                  disabled: set[str] | None = None,
                  root_fs: str = "ext4",
-                 firmware_zstd_only: bool = False) -> list[str]:
+                 firmware_zstd_only: bool = False,
+                 verified_root_backing: str | None = None) -> list[str]:
     problems: list[str] = []
 
     def require(symbol: str, expected: str) -> None:
@@ -143,6 +169,10 @@ def check_config(values: dict[str, str], storage: str, inputs: list[str],
         require(symbol, expected)
     for symbol, expected in ROOT_FS[root_fs].items():
         require(symbol, expected)
+    if verified_root_backing is not None:
+        if root_fs != "ext4":
+            problems.append("verified-root image profile requires --root-fs ext4")
+        problems.extend(verified_root_problems(values, verified_root_backing))
     if firmware_zstd_only:
         require("CONFIG_FW_LOADER_COMPRESS", "y")
         require("CONFIG_FW_LOADER_COMPRESS_ZSTD", "y")
@@ -275,7 +305,12 @@ def main() -> int:
                         help="require KVM host, TAP/bridge and vhost-net")
     parser.add_argument("--firmware-zstd-only", action="store_true",
                         help="require zstd firmware decoding without the optional XZ loader")
+    parser.add_argument("--verified-root-backing", choices=("files", "partitions"),
+                        help="require built-in dm-verity and reviewed ext4 image support; "
+                             "file-backed images also need built-in loop and Btrfs store support")
     args = parser.parse_args()
+    if args.verified_root_backing and not args.physical_only:
+        parser.error("--verified-root-backing requires --physical-only")
     if len(args.input) != len(set(args.input)) or len(args.gpu) != len(set(args.gpu)):
         parser.error("duplicate input or GPU profile")
     if args.only_net_vendor is not None:
@@ -297,7 +332,8 @@ def main() -> int:
                             args.physical_only, args.host_kvm,
                             set(args.only_net_vendor) if args.only_net_vendor is not None else None,
                             set(args.require_disabled) if args.require_disabled is not None else None,
-                            args.root_fs, args.firmware_zstd_only)
+                            args.root_fs, args.firmware_zstd_only,
+                            args.verified_root_backing)
     if problems:
         for problem in problems:
             print(f"FAIL {problem}")

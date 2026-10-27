@@ -144,8 +144,14 @@ layout and corruption modes. It also notes that an on-disk verity header is
 not authenticated by the kernel; the signed initrd must use reviewed
 parameters. `CONFIG_DM_VERITY=y` and `CONFIG_DM_BUFIO=y` exist in the separate
 [V1 trial kernel fragment](../config/kernel-verity.fragment) and were used in
-the full-root trial. They must be selected and verified for a normal
-verified-root profile; the current PAMD5B normal kernel has dm-verity disabled.
+the full-root trial. The
+[physical kernel config gate](../scripts/verify-physical-kernel-config.py)
+now has `--verified-root-backing files|partitions` to require these as
+built-ins for a physical candidate; the file-backed layout also requires
+built-in loop and Btrfs store support. A resolved
+[AMD host-only candidate](../artifacts/physical-verified-root-kernel-gate-20261027.md)
+passed that static gate. The current PAMD5B normal kernel has dm-verity
+disabled, and no physical verified-root UKI has been signed or booted.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

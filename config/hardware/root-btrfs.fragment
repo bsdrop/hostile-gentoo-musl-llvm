@@ -1,5 +1,5 @@
-# Optional physical LUKS root on Btrfs. Keep built in for early root mount.
-# The current VM UKI/LUKS fixture remains ext4; do not merge this there.
+# Physical Btrfs root or LUKS/Btrfs store for file-backed verified images.
+# The original mutable-root VM fixture remains ext4; do not merge it there.
 CONFIG_BTRFS_FS=y
 CONFIG_BTRFS_FS_POSIX_ACL=y
 CONFIG_BTRFS_FS_RUN_SANITY_TESTS=n

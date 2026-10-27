@@ -100,6 +100,20 @@ does not become approved merely because it appears in the module allowlist.
 `--host-kvm amd` and `--host-kvm intel` also require the opposite vendor's
 KVM backend to be disabled. `--physical-only` rejects the Virtio DRM display
 driver as well as the other guest-only Virtio paths.
+For a physical **verified-root kernel candidate**, merge
+[`kernel-verity.fragment`](../config/kernel-verity.fragment), resolve the
+whole configuration, then add `--verified-root-backing files` to this gate
+with `--physical-only --root-fs ext4` for the currently tested loop-backed
+image layout. This requires built-in
+`DM_VERITY`, `DM_BUFIO`, ext4, loop and Btrfs store support; merge
+[`root-btrfs.fragment`](../config/hardware/root-btrfs.fragment) for this
+layout too. It rejects the unreviewed FEC
+and separate kernel root-hash-signature paths. A future dedicated-partition
+layout can use `--verified-root-backing partitions`, which does not require
+the loop driver. The [resolved Gentoo 7.3 candidate](../artifacts/physical-verified-root-kernel-gate-20261027.md)
+passed this static gate. It has not been built or booted as a physical UKI;
+the current physical signing profile still rejects the VM-only verified-root
+trial mode.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
 matches that driver. After `modules_install` and `depmod`, run the
@@ -806,6 +820,9 @@ A read-only Btrfs subvolume flag can also be cleared by a privileged writer;
 the [disposable slot experiment](../artifacts/btrfs-reflink-handoff-20261027.md)
 checks this boundary. Do not treat a Btrfs `Generation` field or a reflink as
 a signed root digest or a boot-time integrity check.
+The new verified-root Kconfig option checks only that a physical candidate
+contains the required kernel facilities. It does not seal this mutable
+Btrfs A/B workflow or approve a physical signed initrd.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

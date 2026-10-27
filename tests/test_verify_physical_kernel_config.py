@@ -1,5 +1,6 @@
 """Selection checks against real resolved Gentoo AMD kernel configs."""
 
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/verify-physical-kernel-config.py"
 BASE = ROOT / "artifacts/kernel-configs/physical-amd-pamd5b-btrfs.config"
 HOST_ONLY = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly.config"
+HOST_VERITY = ROOT / "artifacts/kernel-configs/physical-amd-pamd4-hostonly-verity.config"
 ALLOW = ROOT / "config/hardware/physical-amd-r8169-modules.allow"
+VERITY = ROOT / "artifacts/kernel-configs/verity-v1.config"
+SPEC = importlib.util.spec_from_file_location("physical_kernel_config", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
 
 
 class PhysicalKernelSelectionTest(unittest.TestCase):
@@ -29,9 +35,11 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
         self.config.write_text(content.replace(old, new, 1))
 
     def gate(self, *gpus: str, physical_only: bool = False,
-             host_kvm: str = "amd"):
+             host_kvm: str = "amd", verified_root_backing: str | None = None,
+             root_fs: str | None = None):
         command = [sys.executable, str(SCRIPT), "--config", str(self.config),
-                   "--storage", "nvme", "--root-fs", "ext4" if physical_only else "btrfs",
+                   "--storage", "nvme", "--root-fs",
+                   root_fs or ("ext4" if physical_only else "btrfs"),
                    "--input", "usb", "--network-driver", "CONFIG_R8169",
                    "--module-allowlist", str(self.allow), "--host-kvm", host_kvm,
                    "--require-nft-nat"]
@@ -39,7 +47,46 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
             command.extend(("--gpu", gpu))
         if physical_only:
             command.append("--physical-only")
+        if verified_root_backing:
+            command.extend(("--verified-root-backing", verified_root_backing))
         return subprocess.run(command, capture_output=True, text=True, check=False)
+
+    def test_verified_root_backing_checks_real_resolved_configs(self):
+        verified = MODULE.read_config(VERITY)
+        self.assertEqual(MODULE.verified_root_problems(verified, "files"), [])
+        self.assertEqual(MODULE.verified_root_problems(verified, "partitions"), [])
+        current_physical = MODULE.read_config(BASE)
+        missing = MODULE.verified_root_problems(current_physical, "files")
+        self.assertTrue(any("CONFIG_DM_VERITY" in item for item in missing))
+        self.assertTrue(any("CONFIG_DM_BUFIO" in item for item in missing))
+        cli = self.gate("amd", physical_only=True, verified_root_backing="files")
+        self.assertEqual(cli.returncode, 1)
+        self.assertIn("CONFIG_DM_VERITY: verified root needs y", cli.stdout)
+        missing_physical = self.gate("amd", verified_root_backing="files")
+        self.assertEqual(missing_physical.returncode, 2)
+        self.assertIn("requires --physical-only", missing_physical.stderr)
+
+        no_loop = {**verified, "CONFIG_BLK_DEV_LOOP": "m"}
+        self.assertTrue(any("CONFIG_BLK_DEV_LOOP" in item for item in
+                            MODULE.verified_root_problems(no_loop, "files")))
+        self.assertEqual(MODULE.verified_root_problems(no_loop, "partitions"), [])
+        no_store = {**verified, "CONFIG_BTRFS_FS": "n"}
+        self.assertTrue(any("CONFIG_BTRFS_FS" in item for item in
+                            MODULE.verified_root_problems(no_store, "files")))
+        self.assertEqual(MODULE.verified_root_problems(no_store, "partitions"), [])
+        unexpected_fec = {**verified, "CONFIG_DM_VERITY_FEC": "y"}
+        self.assertTrue(any("CONFIG_DM_VERITY_FEC" in item for item in
+                            MODULE.verified_root_problems(unexpected_fec, "files")))
+
+    def test_resolved_physical_host_verity_config_passes_full_static_gate(self):
+        self.config.write_bytes(HOST_VERITY.read_bytes())
+        result = self.gate("amd", physical_only=True, verified_root_backing="files")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        wrong_root = self.gate("amd", physical_only=True,
+                               verified_root_backing="files", root_fs="btrfs")
+        self.assertEqual(wrong_root.returncode, 1)
+        self.assertIn("verified-root image profile requires --root-fs ext4",
+                      wrong_root.stdout)
 
     def test_unselected_gpu_requires_explicit_hybrid_selection(self):
         self.assertEqual(self.gate("amd").returncode, 0)
