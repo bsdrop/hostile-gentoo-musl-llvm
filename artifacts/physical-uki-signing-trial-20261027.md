@@ -7,7 +7,7 @@ were joined into a private six-input export. All files and its six-line
 command line was rendered from the reviewed template with **random test-only**
 LUKS and filesystem UUIDs, selecting `@`. This UKI was never copied to an ESP.
 
-A disposable P-256 db signing key was generated in `/run/user/1000` tmpfs with
+A first disposable P-256 db signing key was generated in `/run/user/1000` tmpfs with
 a subject distinct from the VM test identity. The physical signer was given
 its certificate DER SHA-256 pin and the separately recorded exact initrd
 SHA-256. The db pin in this trial was derived from the same temporary
@@ -46,6 +46,29 @@ failed as intended:
   SHA-256 comparison.
 - The same modified copy with its **new** matching UKI pin: rejected by PE
   signature verification.
+
+## Exact kernel-binary pin follow-up
+
+The physical profile was then strengthened to require the independently
+recorded bzImage SHA-256 as well as the initrd SHA-256. The signer checks
+the exported kernel before building and both `.linux` and `.initrd` sections
+of the signed UKI before publishing. The postcopy gate checks both pins
+against stable input snapshots and the extracted signed sections. The
+physical release-pair gate now requires and forwards both pins.
+
+A **new** disposable tmpfs db key signed the same six-input export with
+`--kernel-sha256 a42ab05869863bca3ba34eae0a0c5079ec59cb53dc36299acdab622097c10608`
+and the prior exact initrd pin. The new signed output and a separate reflink
+postcopy inode both passed the independent UKI verifier with **both** pins.
+The wrong kernel pin was rejected before PE inspection. The private key and
+tmpfs directory were again removed after signing.
+
+| Kernel-pinned follow-up output | SHA-256 / result |
+| --- | --- |
+| New signed UKI and postcopy, 23,805,984 bytes | `d5e98a7eecab5eb21d2bfb5a28731d66f9831ef118c1a2ccc15103a0af6fdadf` |
+| New disposable db public certificate PEM file | `3fd331456284ab2ff5a0b20c5f07acbb46ae326cf163804fc93fba5ad18d7e4e` |
+| Same certificate DER identity | `9d8246af918c2818fe656e3d77cc890a358f7a25acd8ea8e32020e9ba6a` |
+| New private signing log | `a485974f4c8599d059c80609f2a255b6ebe574f9581b8717f97a404ecc170dee` |
 
 This is an end-to-end **signing pipeline** trial. The test key is not enrolled
 in real firmware, the random UUIDs name no reviewed target root, the UKI

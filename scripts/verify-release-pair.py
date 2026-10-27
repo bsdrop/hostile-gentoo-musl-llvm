@@ -297,10 +297,12 @@ def check_root(args: argparse.Namespace, release: str) -> bool:
 
 def verify(args: argparse.Namespace) -> dict[str, str]:
     db_der_pin = getattr(args, "db_cert_der_sha256", None)
+    kernel_pin = getattr(args, "kernel_sha256", None)
     initrd_pin = getattr(args, "initrd_sha256", None)
     if (not RELEASE.fullmatch(args.release) or not SHA256.fullmatch(args.uki_sha256)
             or not SHA256.fullmatch(args.db_cert_sha256) or
             (db_der_pin is not None and not SHA256.fullmatch(db_der_pin)) or
+            (kernel_pin is not None and not SHA256.fullmatch(kernel_pin)) or
             (initrd_pin is not None and not SHA256.fullmatch(initrd_pin)) or
             not UUID.fullmatch(args.luks_uuid) or not UUID.fullmatch(args.root_uuid)):
         raise PairError("release, digest or UUID input is malformed")
@@ -318,8 +320,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
     else:
         if not args.mapper_device or not args.luks_device:
             raise PairError("physical verification needs both mapper and stable LUKS device paths")
-        if initrd_pin is None:
-            raise PairError("physical verification needs an independent initrd SHA-256 pin")
+        if kernel_pin is None or initrd_pin is None:
+            raise PairError("physical verification needs independent kernel and initrd SHA-256 pins")
         topology = check_topology(args)
     export = args.export_dir
     release_data = stable_file(export / "uname", 128)
@@ -338,6 +340,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                    "--root-fs", args.root_fs]
     if db_der_pin is not None:
         uki_command.extend(("--cert-der-sha256", db_der_pin))
+    if kernel_pin is not None:
+        uki_command.extend(("--kernel-sha256", kernel_pin))
     if initrd_pin is not None:
         uki_command.extend(("--initrd-sha256", initrd_pin))
     if args.root_subvol:
@@ -365,6 +369,8 @@ def main() -> int:
                         help="independent DER SHA-256 shared with the enrolled firmware db gate")
     parser.add_argument("--initrd-sha256",
                         help="independent compressed initrd SHA-256 required in physical mode")
+    parser.add_argument("--kernel-sha256",
+                        help="independent bzImage SHA-256 required in physical mode")
     parser.add_argument("--export-dir", type=Path, required=True)
     parser.add_argument("--root-tree", type=Path, required=True)
     parser.add_argument("--file-only", action="store_true",

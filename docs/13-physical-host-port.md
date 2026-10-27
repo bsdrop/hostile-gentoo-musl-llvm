@@ -627,6 +627,7 @@ GENTOO_KEY_DIR="$PHYSICAL_SIGNING_KEY_DIR" scripts/build-exported-uki.sh \
   --module-allowlist config/hardware/physical-amd-r8169-modules.allow \
   --host-kvm amd --require-nft-nat \
   --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
+  --kernel-sha256 "$REVIEWED_KERNEL_SHA256" \
   --initrd-sha256 "$REVIEWED_INITRD_SHA256"
 ```
 
@@ -637,7 +638,9 @@ and `--firmware-zstd-only` apply the corresponding config gates. The physical pr
 requires `--physical-only`, rejects the VM test key directory and its copied test certificate,
 verifies the db certificate against the independently recorded **DER** digest also used by
 the efivarfs gate, and requires a resolved config with only the selected modular Kconfig
-symbols. The
+symbols. The physical signer also requires the independently recorded exact bzImage
+SHA-256 from its build/review record and checks it again inside the signed `.linux` section.
+The
 [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py) requires the independently
 recorded compressed initrd SHA-256, opens the bounded zstd/newc archive, requires executable
 LUKS and SELinux boot hooks plus exact console/random device nodes, and rejects VM Dracut
@@ -666,7 +669,8 @@ The [initrd gate record](../artifacts/physical-initrd-signing-gate-20261027.md)
 shows both existing private VM archives rejected even with their correct hashes.
 An [end-to-end private signing trial](../artifacts/physical-uki-signing-trial-20261027.md)
 then signed the actual physical-only kernel and Btrfs initrd with a disposable
-tmpfs db key and random test UUIDs. Its copied UKI passed the postcopy gate;
+tmpfs db key and random test UUIDs. A second run exercised the required
+independent bzImage pin. Its copied UKI passed the postcopy gate;
 wrong pins, tampered bytes and a tampered image with a matching new hash were
 rejected. No real firmware trusted that test key and no target root was booted.
 Before publishing a normal UKI, and again against the file copied to the ESP,
@@ -677,6 +681,7 @@ scripts/verify-signed-uki.py \
   --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
   --cert "$DB_CERT" --cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
   --cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
+  --kernel-sha256 "$REVIEWED_KERNEL_SHA256" \
   --initrd-sha256 "$REVIEWED_INITRD_SHA256" \
   --luks-uuid "$ROOT_LUKS_UUID" --root-uuid "$ROOT_FS_UUID" \
   --root-fs btrfs --root-subvol @B \
@@ -689,7 +694,7 @@ Inventory both UUIDs from the intended target, and use the actual slot name;
 for ext4 pass `--root-fs ext4` without `--root-subvol`. Keep the SHA-256 pins
 outside the target ESP and candidate disk. The verifier
 authenticates the PE signature, compares its five payload sections with the
-reviewed export, checks the independent initrd pin and physical archive contents,
+reviewed export, checks the independent kernel and initrd pins and physical archive contents,
 checks the kernel's embedded config and release, and rejects
 a normal boot command line with a recovery shell or SELinux bypass. The
 host running this check needs `sbverify` and GNU `objcopy` in `PATH`. The
@@ -712,6 +717,7 @@ python3 scripts/verify-release-pair.py \
   --uki "$ESP/EFI/Gentoo/B.efi" --uki-sha256 "$REVIEWED_B_UKI_SHA256" \
   --db-cert "$DB_CERT" --db-cert-sha256 "$REVIEWED_DB_PEM_SHA256" \
   --db-cert-der-sha256 "$REVIEWED_DB_DER_SHA256" \
+  --kernel-sha256 "$REVIEWED_KERNEL_SHA256" \
   --initrd-sha256 "$REVIEWED_INITRD_SHA256" \
   --export-dir "$EXPORT" --root-tree "$MOUNTED_B_ROOT" \
   --mapper-device "$TARGET_ROOT_MAPPER" \

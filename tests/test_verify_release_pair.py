@@ -28,6 +28,7 @@ class RootReleaseTests(unittest.TestCase):
             args = argparse.Namespace(release=RELEASE, uki_sha256="0" * 64,
                                       db_cert_sha256="1" * 64,
                                       db_cert_der_sha256="2" * 64,
+                                      kernel_sha256="4" * 64,
                                       initrd_sha256="3" * 64,
                                       luks_uuid=LUKS_UUID, root_uuid=UUID,
                                       root_fs="ext4", root_subvol=None,
@@ -45,6 +46,8 @@ class RootReleaseTests(unittest.TestCase):
                              args.db_cert_der_sha256)
             self.assertEqual(argv[argv.index("--initrd-sha256") + 1],
                              args.initrd_sha256)
+            self.assertEqual(argv[argv.index("--kernel-sha256") + 1],
+                             args.kernel_sha256)
             self.assertEqual(report["db_cert_der_sha256"], args.db_cert_der_sha256)
             args.db_cert_der_sha256 = "invalid"
             with self.assertRaisesRegex(MODULE.PairError, "malformed"):
@@ -125,13 +128,13 @@ class RootReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.PairError, "must not claim physical"):
             MODULE.verify(args)
 
-    def test_physical_mode_requires_independent_initrd_pin(self):
+    def test_physical_mode_requires_independent_kernel_and_initrd_pins(self):
         args = argparse.Namespace(release=RELEASE, uki_sha256="0" * 64,
                                   db_cert_sha256="1" * 64, luks_uuid=LUKS_UUID,
                                   root_uuid=UUID, root_fs="ext4", root_subvol=None,
                                   file_only=False, mapper_device=Path("/dev/mapper/cryptroot"),
                                   luks_device=Path("/dev/disk/by-id/reviewed"))
-        with self.assertRaisesRegex(MODULE.PairError, "independent initrd"):
+        with self.assertRaisesRegex(MODULE.PairError, "independent kernel and initrd"):
             MODULE.verify(args)
 
     def test_fstab_requires_exact_uuid_filesystem_and_slot(self):

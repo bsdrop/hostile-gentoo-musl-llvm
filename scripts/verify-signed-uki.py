@@ -172,6 +172,9 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         raise UkiError("UKI and certificate pins must be 64 lowercase SHA-256 hex digits")
     if args.cert_der_sha256 is not None and not HEX.fullmatch(args.cert_der_sha256):
         raise UkiError("enrolled db DER pin must be 64 lowercase SHA-256 hex digits")
+    kernel_pin = getattr(args, "kernel_sha256", None)
+    if kernel_pin is not None and not HEX.fullmatch(kernel_pin):
+        raise UkiError("independent kernel pin must be 64 lowercase SHA-256 hex digits")
     initrd_pin = getattr(args, "initrd_sha256", None)
     if initrd_pin is not None and not HEX.fullmatch(initrd_pin):
         raise UkiError("independent initrd pin must be 64 lowercase SHA-256 hex digits")
@@ -198,6 +201,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
             raise UkiError("db certificate DER differs from the enrolled db pin")
         hashes.update({name: snapshot(inputs[name], input_dir / name, LIMITS[name], name)
                        for name in ("kernel", "config", "initrd", "cmdline", "osrel", "uname")})
+        if kernel_pin is not None and hashes["kernel"] != kernel_pin:
+            raise UkiError("reviewed kernel differs from the independent SHA-256 pin")
         if initrd_pin is not None and hashes["initrd"] != initrd_pin:
             raise UkiError("reviewed initrd differs from the independent SHA-256 pin")
         release_data = (input_dir / "uname").read_bytes()
@@ -234,6 +239,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                     raise UkiError("signed UKI .uname differs from reviewed release")
             else:
                 equal_files(section_dir / section, input_dir / source, section)
+        if kernel_pin is not None and hash_file(section_dir / "linux") != kernel_pin:
+            raise UkiError("signed UKI .linux differs from the independent SHA-256 pin")
         if initrd_pin is not None and hash_file(section_dir / "initrd") != initrd_pin:
             raise UkiError("signed UKI .initrd differs from the independent SHA-256 pin")
         run([sys.executable, str(ROOT / "scripts/verify-bzimage-config.py"),
@@ -261,6 +268,8 @@ def main() -> int:
                         help="signed UKI SHA-256 retained outside the target ESP")
     parser.add_argument("--initrd-sha256",
                         help="independent compressed initrd SHA-256 retained outside the export")
+    parser.add_argument("--kernel-sha256",
+                        help="independent bzImage SHA-256 retained outside the export")
     parser.add_argument("--luks-uuid", required=True,
                         help="independently inventoried encrypted-root LUKS UUID")
     parser.add_argument("--root-uuid", required=True,

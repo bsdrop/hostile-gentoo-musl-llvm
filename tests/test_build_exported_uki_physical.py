@@ -77,12 +77,15 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                 manifest.write(f"{digest}  {name}\n")
         (self.export / "SHA256SUMS").chmod(0o600)
 
-    def run_builder(self, *, key_dir=None, pin=None, initrd_pin="auto", extra=()):
+    def run_builder(self, *, key_dir=None, pin=None, kernel_pin="auto",
+                    initrd_pin="auto", extra=()):
         env = os.environ.copy()
         env["XDG_STATE_HOME"] = str(self.state)
         env["GENTOO_KEY_DIR"] = str(key_dir or self.key_dir)
         if initrd_pin == "auto":
             initrd_pin = hashlib.sha256((self.export / "initramfs.img").read_bytes()).hexdigest()
+        if kernel_pin == "auto":
+            kernel_pin = hashlib.sha256((self.export / "kernel").read_bytes()).hexdigest()
         command = ("bash", str(SCRIPT), "--export-dir", str(self.export),
                    "--output", str(self.output), "--physical-profile",
                    "--storage", "nvme", "--input", "usb", "--gpu", "amd",
@@ -91,6 +94,7 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                    "--module-allowlist", str(MODULES),
                    "--host-kvm", "amd", "--require-nft-nat",
                    "--db-cert-der-sha256", pin or self.pin,
+                   *(("--kernel-sha256", kernel_pin) if kernel_pin else ()),
                    *(("--initrd-sha256", initrd_pin) if initrd_pin else ()), *extra)
         return subprocess.run(command, env=env, capture_output=True, text=True)
 
@@ -127,7 +131,19 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
             with self.subTest(pin=pin):
                 result = self.run_builder(initrd_pin=pin)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("independent db DER and initrd SHA-256 pins", result.stderr)
+                self.assertIn("independent db DER, kernel and initrd SHA-256 pins", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_missing_or_wrong_independent_kernel_pin_is_rejected(self):
+        for pin in (None, "0" * 64, "A" * 64):
+            with self.subTest(pin=pin):
+                result = self.run_builder(kernel_pin=pin)
+                self.assertNotEqual(result.returncode, 0)
+                if pin == "0" * 64:
+                    self.assertIn("Physical kernel differs", result.stderr)
+                else:
+                    self.assertIn("independent db DER, kernel and initrd SHA-256 pins",
+                                  result.stderr)
                 self.assertFalse(self.output.exists())
 
     def test_physical_profile_refuses_rescue_shell(self):
