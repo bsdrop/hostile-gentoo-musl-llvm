@@ -153,8 +153,8 @@ built-in loop and Btrfs store support. A resolved
 passed that static gate, and an
 [isolated build](../artifacts/physical-verified-root-kernel-build-20261027.md)
 produced a matching bzImage and 13 signed modules. The current PAMD5B
-normal kernel has dm-verity disabled, and no physical verified-root UKI has
-been signed or booted.
+normal kernel has dm-verity disabled. At that stage, no physical verified-root
+UKI had been signed or booted; the later pre-pivot probe is described below.
 The first physical-only build could not consume the current host's `.zst`
 AMDGPU files. A [distinct zstd-enabled build](../artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
 passed the 14-file host hash/format gate; it still has not booted on the
@@ -177,10 +177,15 @@ physical verified-root opener.
 The [offline physical candidate checker](17-physical-verified-root-candidate.md)
 now accepts a separately pinned manifest and verifies a variable-size ext4
 image and its complete dm-verity tree without the VM's fixed UUIDs or 32 GiB
-geometry. A small real-image corruption test passed. It does not yet bind a
-physical initrd, signed UKI or live storage chain to that manifest.
+geometry. A small real-image corruption test passed. That checker alone does
+not bind a physical initrd or signed UKI to the manifest. A later
+[own-key physical-profile NVMe probe](../artifacts/physical-verity-own-key-nvme-probe-20261027.md)
+did bind the manifest to a separately pinned initrd and signed UKI. It reached
+read-only dm-verity ext4 and strict SELinux Enforcing before pivot; a distinct
+signed wrong-root-hash boot was rejected by the opener. The probe intentionally
+stops before normal init and does not approve a physical service release.
 
-The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
+The VM trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root
 with the dm-verity ext4 mapping. In a signed **no-hook** negative boot, Dracut
 detected Btrfs but the kernel rejected `noload` for Btrfs, so the mutable
@@ -188,8 +193,10 @@ store did not mount as `/sysroot`. The [trial signing gate](../scripts/build-exp
 and [independent UKI verifier](../scripts/verify-signed-uki.py) require this
 fixed fail-closed command line. This profile is VM-only. The physical normal-boot
 signer has a separate [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
-gate with an independent SHA-256 pin and rejects these VM trial hooks. It does
-not approve a physical verified-root initrd or release protocol.
+gate with an independent SHA-256 pin and rejects these VM trial hooks. Its
+normal-root mode also rejects physical verity hooks; the separate physical
+probe mode approves only the exact manifest and pre-pivot hooks. Neither mode
+approves a physical verified-root service release protocol.
 
 The [initrd approval gate](../scripts/verify-verified-root-initrd.py) now
 runs in both the host signer and the independent postcopy UKI verifier.

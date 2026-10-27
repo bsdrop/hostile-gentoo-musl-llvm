@@ -7,11 +7,13 @@ usage() {
   echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial|--verified-root-service-v2-trial]" >&2
   echo '       B trial: --root-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
+  echo '       Physical verity probe: add --physical-verity-probe --verity-manifest FILE --verity-manifest-sha256 HASH --verity-slot A|B --verity-image-uuid UUID; --root-uuid is the Btrfs store UUID' >&2
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
 PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
 EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
+PHYSICAL_VERITY_PROBE=0 VERITY_MANIFEST='' VERITY_MANIFEST_PIN='' VERITY_SLOT='' VERITY_IMAGE_UUID=''
 ROOT_AUDIT_BUNDLE='' AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
 REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
 INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
@@ -30,6 +32,11 @@ while (($#)); do
     --audit-fsverity) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FSVERITY=$2; shift 2;;
     --audit-fsverity-library) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FSVERITY_LIBRARY=$2; shift 2;;
     --physical-profile) PROFILE=physical; shift;;
+    --physical-verity-probe) PHYSICAL_VERITY_PROBE=1; shift;;
+    --verity-manifest) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST=$2; shift 2;;
+    --verity-manifest-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST_PIN=$2; shift 2;;
+    --verity-slot) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_SLOT=$2; shift 2;;
+    --verity-image-uuid) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_IMAGE_UUID=$2; shift 2;;
     --storage) [[ $# -ge 2 ]] || { usage; exit 2; }; STORAGE=$2; shift 2;;
     --input) [[ $# -ge 2 ]] || { usage; exit 2; }; INPUTS+=("$2"); shift 2;;
     --gpu) [[ $# -ge 2 ]] || { usage; exit 2; }; GPUS+=("$2"); shift 2;;
@@ -92,13 +99,30 @@ if [[ $PROFILE == physical ]]; then
   [[ $actual_pin == "$DB_DER_PIN" ]] || {
     echo 'Physical db certificate differs from the independent DER SHA-256 pin' >&2; exit 1
   }
+  if ((PHYSICAL_VERITY_PROBE)); then
+    [[ $ROOT_FS == ext4 && $ROOT_SUBVOL == @ && -n $VERITY_MANIFEST &&
+       $VERITY_MANIFEST_PIN =~ ^[0-9a-f]{64}$ &&
+       ( $VERITY_SLOT == A || $VERITY_SLOT == B ) &&
+       $VERITY_IMAGE_UUID =~ ^$uuid_pattern$ &&
+       $VERITY_IMAGE_UUID != "$EXPECTED_LUKS_UUID" &&
+       $VERITY_IMAGE_UUID != "$EXPECTED_ROOT_UUID" ]] || {
+      echo 'Physical verity probe needs ext4 image, independent manifest pin, slot and image UUID' >&2; exit 2
+    }
+  else
+    [[ -z $VERITY_MANIFEST && -z $VERITY_MANIFEST_PIN &&
+       -z $VERITY_SLOT && -z $VERITY_IMAGE_UUID ]] || {
+      echo 'Physical verity inputs require --physical-verity-probe' >&2; exit 2
+    }
+  fi
 else
   [[ -z $STORAGE && ${#INPUTS[@]} -eq 0 && ${#GPUS[@]} -eq 0 &&
      ${#NETWORK[@]} -eq 0 && ${#NET_VENDORS[@]} -eq 0 && ${#DISABLED[@]} -eq 0 &&
      -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $DB_DER_PIN &&
      -z $KERNEL_PIN && -z $INITRD_PIN &&
      -z $EXPECTED_LUKS_UUID && -z $EXPECTED_ROOT_UUID &&
-     $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 ]] || {
+     $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 &&
+     $PHYSICAL_VERITY_PROBE == 0 && -z $VERITY_MANIFEST &&
+     -z $VERITY_MANIFEST_PIN && -z $VERITY_SLOT && -z $VERITY_IMAGE_UUID ]] || {
     echo 'Physical hardware options require --physical-profile' >&2; exit 2
   }
 fi
@@ -124,7 +148,7 @@ else
 fi
 CMDLINE_TEMPLATE="$REPO/config/secure-boot.cmdline.template"
 [[ "$ROOT_FS" == ext4 ]] || CMDLINE_TEMPLATE="$REPO/config/secure-boot-btrfs.cmdline.template"
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL || PHYSICAL_VERITY_PROBE)); then
   CMDLINE_TEMPLATE="$REPO/config/verified-root/full-v1.cmdline.template"
 fi
 [[ -s "$CMDLINE_TEMPLATE" ]] || { echo "Missing reviewed command-line template: $CMDLINE_TEMPLATE" >&2; exit 1; }
@@ -186,6 +210,7 @@ else
   [[ -z $HOST_KVM ]] || profile_args+=(--host-kvm "$HOST_KVM")
   (( ! REQUIRE_NFT_NAT )) || profile_args+=(--require-nft-nat)
   (( ! FIRMWARE_ZSTD_ONLY )) || profile_args+=(--firmware-zstd-only)
+  (( ! PHYSICAL_VERITY_PROBE )) || profile_args+=(--verified-root-backing files)
   python3 "$REPO/scripts/verify-physical-kernel-config.py" "${profile_args[@]}"
 fi
 if [[ "$ROOT_FS" == ext4 ]]; then
@@ -195,7 +220,7 @@ else
     grep -qx "$option" "$EXPORT/kernel.config" || { echo "Btrfs root needs $option" >&2; exit 1; }
   done
 fi
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL || PHYSICAL_VERITY_PROBE)); then
   for option in 'CONFIG_DM_VERITY=y' 'CONFIG_DM_BUFIO=y' 'CONFIG_EXT4_FS=y' \
                 'CONFIG_BLK_DEV_LOOP=y'; do
     grep -qx "$option" "$EXPORT/kernel.config" || {
@@ -244,8 +269,14 @@ if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE
     --luks-uuid "$luks_uuid" --filesystem-uuid "$root_uuid"
 fi
 if [[ $PROFILE == physical ]]; then
-  python3 "$REPO/scripts/verify-physical-initrd.py" \
-    --initrd "$EXPORT/initramfs.img" --sha256 "$INITRD_PIN" --root-fs "$ROOT_FS"
+  initrd_args=(--initrd "$EXPORT/initramfs.img" --sha256 "$INITRD_PIN" --root-fs "$ROOT_FS")
+  if ((PHYSICAL_VERITY_PROBE)); then
+    initrd_args=(--initrd "$EXPORT/initramfs.img" --sha256 "$INITRD_PIN" --root-fs btrfs
+      --verity-manifest "$VERITY_MANIFEST" --manifest-sha256 "$VERITY_MANIFEST_PIN"
+      --release "$release" --slot "$VERITY_SLOT" --luks-uuid "$EXPECTED_LUKS_UUID"
+      --store-uuid "$EXPECTED_ROOT_UUID" --image-uuid "$VERITY_IMAGE_UUID")
+  fi
+  python3 "$REPO/scripts/verify-physical-initrd.py" "${initrd_args[@]}"
 fi
 if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   python3 "$REPO/scripts/audit-verified-root-host-b-trial.py" \

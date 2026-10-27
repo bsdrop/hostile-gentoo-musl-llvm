@@ -919,7 +919,12 @@ checks this boundary. Do not treat a Btrfs `Generation` field or a reflink as
 a signed root digest or a boot-time integrity check.
 The new verified-root Kconfig option checks only that a physical candidate
 contains the required kernel facilities. It does not seal this mutable
-Btrfs A/B workflow or approve a physical signed initrd.
+Btrfs A/B workflow or approve a physical signed initrd. A later
+[physical-profile own-key NVMe pre-pivot probe](../artifacts/physical-verity-own-key-nvme-probe-20261027.md)
+used a separately pinned `physical-file-v1` manifest, physical-only kernel,
+signed initrd and UKI to reach dm-verity ext4 with strict SELinux Enforcing.
+The deliberately stopping probe is a boot-path experiment; it does not make
+the physical A/B service release or recovery transaction complete.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

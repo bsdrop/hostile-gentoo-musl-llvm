@@ -57,6 +57,17 @@ class SignedUkiPolicyTests(unittest.TestCase):
                 MODULE.check_cmdline(unsafe.encode(), LUKS, ROOT_UUID,
                                      "btrfs", "@restored", True)
 
+    def test_physical_verity_probe_uses_exact_fail_closed_template(self):
+        trial = (ROOT / "config/verified-root/full-v1.cmdline.template").read_text()
+        trial = trial.replace("__LUKS_UUID__", LUKS).replace("__ROOT_UUID__", ROOT_UUID)
+        MODULE.check_cmdline(trial.encode(), LUKS, ROOT_UUID, "ext4", None,
+                             physical_verity_probe=True)
+        for changed in (trial.replace("rootflags=noload", "rootflags=ro"),
+                        trial.replace("debugfs=off", "debugfs=on")):
+            with self.subTest(changed=changed[-70:]), self.assertRaises(MODULE.UkiError):
+                MODULE.check_cmdline(changed.encode(), LUKS, ROOT_UUID, "ext4", None,
+                                     physical_verity_probe=True)
+
     def test_recovery_or_selinux_bypass_is_rejected(self):
         for suffix in (" rw", " rd.break=pre-mount", " enforcing=00",
                        " selinux=0", " init=/bin/sh"):

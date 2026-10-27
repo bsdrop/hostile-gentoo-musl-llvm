@@ -22,9 +22,9 @@ MODULES = b"crypt\nselinux\nrootfs-block\nudev-rules\n"
 
 
 def entry(name: str, data: bytes, mode: int = stat.S_IFREG | 0o755,
-          uid: int = 0, rdev: tuple[int, int] = (0, 0)) -> bytes:
+          uid: int = 0, rdev: tuple[int, int] = (0, 0), nlink: int = 1) -> bytes:
     encoded = name.encode() + b"\0"
-    fields = (1, mode, uid, 0, 1, 0, len(data), 0, 0,
+    fields = (1, mode, uid, 0, nlink, 0, len(data), 0, 0,
               rdev[0], rdev[1], len(encoded), 0)
     header = b"070701" + b"".join(f"{field:08X}".encode() for field in fields)
     prefix = header + encoded
@@ -45,6 +45,50 @@ def archive(*, extra=(), modules=MODULES, omitted=(), device_overrides=None):
 
 
 class PhysicalInitrdTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("zstd"), "zstd is needed for compressed archive test")
+    def test_physical_verity_manifest_and_exact_hooks_are_bound(self):
+        from tests.test_verify_physical_verity_candidate import (
+            LUKS, RELEASE, ROOT_UUID, SALT, STORE)
+        manifest = (
+            f"format=physical-file-v1\nrelease={RELEASE}\nslot=B\n"
+            f"luks_uuid={LUKS}\nstore_uuid={STORE}\nroot_uuid={ROOT_UUID}\n"
+            "subvolume=@physical-B\ndata_file=root.ext4\ndata_bytes=4194304\n"
+            "hash_file=root.hash\nhash_bytes=4096\nhash_sha256=" + "2" * 64 +
+            "\ndata_blocks=1024\nsalt=" + SALT + "\nroot_hash=" + "1" * 64 + "\n"
+        ).encode()
+        additions = [entry(MODULE.PHYSICAL_VERITY_DIR, b"", stat.S_IFDIR | 0o700,
+                           nlink=2),
+                     entry("usr/bin/btrfs", b"binary")]
+        for name, source in MODULE.PHYSICAL_VERITY.items():
+            payload = manifest if source is None else source.read_bytes()
+            mode = 0o600 if source is None else 0o755
+            additions.append(entry(name, payload, stat.S_IFREG | mode))
+        additions.extend(entry(name, b"binary") for name in MODULE.PHYSICAL_VERITY_BINARIES)
+        raw = archive(extra=additions, modules=MODULES + b"btrfs\n")
+        compressed = subprocess.run(("zstd", "-q", "-T1", "-c"), input=raw,
+                                    capture_output=True, check=True).stdout
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            image = directory / "initrd.img"
+            record = directory / "manifest"
+            image.write_bytes(compressed)
+            record.write_bytes(manifest)
+            record.chmod(0o600)
+            pin = hashlib.sha256(compressed).hexdigest()
+            manifest_pin = hashlib.sha256(manifest).hexdigest()
+            kwargs = dict(verity_manifest=record, manifest_sha256=manifest_pin,
+                          release=RELEASE, slot="B", luks_uuid=LUKS,
+                          store_uuid=STORE, image_uuid=ROOT_UUID)
+            with self.assertRaisesRegex(MODULE.InitrdError, "unapproved verity"):
+                MODULE.verify(image, pin, "btrfs")
+            self.assertEqual(MODULE.verify(image, pin, "btrfs", **kwargs)[
+                "verity_root_hash"], "1" * 64)
+            with self.assertRaisesRegex(MODULE.InitrdError, "independent inventory"):
+                MODULE.verify(image, pin, "btrfs", **{**kwargs, "image_uuid": STORE})
+            with self.assertRaisesRegex(MODULE.InitrdError, "manifest differs"):
+                MODULE.verify(image, pin, "btrfs", **{**kwargs,
+                                                      "manifest_sha256": "0" * 64})
+
     def test_normal_ext4_and_btrfs_inventory(self):
         result = MODULE.inspect(archive(), "ext4")
         self.assertEqual(result["dracut_modules"], MODULES.decode().splitlines())

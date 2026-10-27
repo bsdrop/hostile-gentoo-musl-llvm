@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline, read-only data and hash-tree gate for a physical dm-verity slot.
 
-The separately retained manifest digest is the trust anchor. This checks a
-candidate before signing; it does not prove the LUKS/Btrfs device or boot it.
+The separately retained manifest digest is the trust anchor. The default
+mode also binds a read-only mount to the reviewed LUKS/Btrfs device chain.
+This checks a candidate before signing; it does not boot or authorize it.
 """
 
 import argparse

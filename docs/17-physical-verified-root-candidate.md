@@ -68,12 +68,15 @@ fixtures; its result reports `complete-data-and-tree` rather than physical
 storage verification. The normal gate cannot rule out a privileged writer in
 another mount namespace changing the Btrfs filesystem after inspection.
 It does not inspect SELinux labels or
-the contents of the ext4 root, stage an A/B update, or sign a UKI. The current
-physical signer and initrd gate still reject VM verified-root hooks, and the
-physical-profile boot remains a normal mutable root. A physical release needs
-a separate mount/device-chain gate, complete content and policy audit, a
-physical initrd bound to this manifest, signed-UKI inspection, and an actual
-own-key NVMe/AHCI boot with recovery tests before this can be a signing gate.
+the contents of the ext4 root, stage an A/B update, or sign a UKI. The normal
+physical signer and initrd gate still reject verified-root hooks. A distinct
+[`--physical-verity-probe`](../scripts/build-exported-uki.sh) path now binds
+this manifest to a signed physical-only UKI and reaches dm-verity and strict
+SELinux [before pivot](../artifacts/physical-verity-own-key-nvme-probe-20261027.md).
+That probe stops before normal init. A physical release still needs complete
+content and policy audit, a service-boot initrd with separately scoped
+writable state, a full signed-UKI/postboot gate, and an actual host A/B
+recovery transaction.
 
 The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
 the real host tools. The intact candidate passes; a changed data block, a

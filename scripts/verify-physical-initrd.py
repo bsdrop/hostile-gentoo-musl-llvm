@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import stat
@@ -26,9 +27,22 @@ DEVICES = {"dev/console": (5, 1), "dev/null": (1, 3),
 SENSITIVE_NAME = re.compile(
     r"(?:^|/)(?:authorized_keys|luks-key|luks-test-key|signing_key\.pem|"
     r"ssh_host_[^/]*_key(?:\.pub)?|(?:pk|kek|db)\.key)(?:$|/)", re.I)
+ROOT = Path(__file__).resolve().parent.parent
+PHYSICAL_VERITY = {
+    "etc/gentooshit-physical-verity/physical-file-v1.manifest": None,
+    "usr/bin/open-physical-verity-root.sh": ROOT / "scripts/physical-verity/open-root.sh",
+    "var/lib/dracut/hooks/pre-mount/10-gentooshit-physical-verity.sh":
+        ROOT / "scripts/physical-verity/pre-mount.sh",
+    "var/lib/dracut/hooks/pre-pivot/99-gentooshit-physical-verity.sh":
+        ROOT / "scripts/physical-verity/pre-pivot-probe.sh",
+}
+PHYSICAL_VERITY_DIR = "etc/gentooshit-physical-verity"
+PHYSICAL_VERITY_BINARIES = ("usr/bin/veritysetup", "usr/bin/sha256sum",
+                            "usr/bin/losetup", "usr/bin/blockdev", "usr/bin/grep")
 
 
-def inspect(archive: bytes, root_fs: str) -> dict[str, int | list[str]]:
+def inspect(archive: bytes, root_fs: str,
+            physical_verity: bool = False) -> dict[str, int | list[str]]:
     members = parse_newc(archive)
     for path in REQUIRED + (("usr/bin/btrfs",) if root_fs == "btrfs" else ()):
         member = members.get(path)
@@ -83,22 +97,82 @@ def inspect(archive: bytes, root_fs: str) -> dict[str, int | list[str]]:
                 path.startswith("var/lib/dracut/hooks/pre-mount/99-mount-virt") or
                 path.startswith("var/lib/dracut/hooks/cmdline/95-parse-virt")):
             raise InitrdError(f"physical initrd contains a VM trial or verified-root member: {path}")
+        if "physical-verity" in path and (
+                not physical_verity or
+                (path not in PHYSICAL_VERITY and path != PHYSICAL_VERITY_DIR)):
+            raise InitrdError(f"physical initrd contains an unapproved verity member: {path}")
+    if physical_verity:
+        directory = members.get(PHYSICAL_VERITY_DIR)
+        if (directory is None or not stat.S_ISDIR(directory.mode) or
+                stat.S_IMODE(directory.mode) != 0o700 or directory.uid != 0 or
+                directory.gid != 0 or directory.nlink != 2 or directory.size != 0):
+            raise InitrdError("physical verity manifest directory is unsafe")
+        for path in (*PHYSICAL_VERITY, *PHYSICAL_VERITY_BINARIES):
+            member = members.get(path)
+            mode = 0o600 if path.endswith(".manifest") else 0o755
+            if (member is None or not stat.S_ISREG(member.mode) or
+                    stat.S_IMODE(member.mode) != mode or member.uid != 0 or
+                    member.gid != 0 or member.nlink != 1 or member.size == 0):
+                raise InitrdError(f"missing or unsafe physical verity member: {path}")
     return {"members": len(members), "dracut_modules": module_names}
 
 
 def verify(initrd: Path, approved_sha256: str, root_fs: str,
-           inventory: bool = False) -> dict[str, object]:
+           inventory: bool = False, verity_manifest: Path | None = None,
+           manifest_sha256: str | None = None,
+           release: str | None = None, slot: str | None = None,
+           luks_uuid: str | None = None, store_uuid: str | None = None,
+           image_uuid: str | None = None) -> dict[str, object]:
     if not HEX.fullmatch(approved_sha256):
         raise InitrdError("independent initrd SHA-256 pin must be 64 lowercase hex digits")
     if root_fs not in ("ext4", "btrfs"):
         raise InitrdError("normal physical initrd root filesystem must be ext4 or btrfs")
+    physical_verity = verity_manifest is not None
+    if physical_verity:
+        if (root_fs != "btrfs" or not all((manifest_sha256, release, slot,
+                                            luks_uuid, store_uuid, image_uuid)) or
+                not HEX.fullmatch(manifest_sha256)):
+            raise InitrdError("physical verity requires Btrfs store and all independent manifest identities")
+    elif any((manifest_sha256, release, slot, luks_uuid, store_uuid, image_uuid)):
+        raise InitrdError("physical verity identities require a manifest")
     compressed = bounded_file(initrd)
     actual_sha256 = hashlib.sha256(compressed).hexdigest()
     if actual_sha256 != approved_sha256:
         raise InitrdError("initrd differs from the independent SHA-256 pin")
     archive = decompress_zstd(compressed)
     report: dict[str, object] = {"initrd_sha256": actual_sha256, "root_fs": root_fs,
-                                 **inspect(archive, root_fs)}
+                                 **inspect(archive, root_fs, physical_verity)}
+    if physical_verity:
+        spec = importlib.util.spec_from_file_location(
+            "physical_verity_candidate", ROOT / "scripts/verify-physical-verity-candidate.py")
+        if spec is None or spec.loader is None:
+            raise InitrdError("physical verity manifest parser is unavailable")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        try:
+            manifest_bytes, _ = module.read_manifest(verity_manifest)
+        except module.CandidateError as error:
+            raise InitrdError(str(error)) from error
+        if hashlib.sha256(manifest_bytes).hexdigest() != manifest_sha256:
+            raise InitrdError("physical verity manifest differs from the independent SHA-256 pin")
+        try:
+            values = module.parse_manifest(manifest_bytes)
+        except module.CandidateError as error:
+            raise InitrdError(str(error)) from error
+        for name, wanted in (("release", release), ("slot", slot),
+                             ("luks_uuid", luks_uuid), ("store_uuid", store_uuid),
+                             ("root_uuid", image_uuid)):
+            if values[name] != wanted:
+                raise InitrdError(f"physical verity manifest {name} differs from independent inventory")
+        members = parse_newc(archive)
+        for path, source in PHYSICAL_VERITY.items():
+            member = members[path]
+            payload = memoryview(archive)[member.offset:member.offset + member.size]
+            expected = manifest_bytes if source is None else source.read_bytes()
+            if payload != expected:
+                raise InitrdError(f"physical verity initrd member differs from reviewed source: {path}")
+        report.update({"verity_slot": slot, "verity_root_hash": values["root_hash"],
+                       "manifest_sha256": manifest_sha256, "image_uuid": image_uuid})
     if inventory:
         report["inventory"] = [
             {"path": path, "mode": f"{member.mode:07o}", "uid": member.uid,
@@ -117,9 +191,18 @@ def main() -> int:
     parser.add_argument("--root-fs", choices=("ext4", "btrfs"), required=True)
     parser.add_argument("--inventory", action="store_true",
                         help="include every member's type, mode, owner, size and SHA-256")
+    parser.add_argument("--verity-manifest", type=Path)
+    parser.add_argument("--manifest-sha256")
+    parser.add_argument("--release")
+    parser.add_argument("--slot")
+    parser.add_argument("--luks-uuid")
+    parser.add_argument("--store-uuid")
+    parser.add_argument("--image-uuid")
     args = parser.parse_args()
     try:
-        report = verify(args.initrd, args.sha256, args.root_fs, args.inventory)
+        report = verify(args.initrd, args.sha256, args.root_fs, args.inventory,
+                        args.verity_manifest, args.manifest_sha256, args.release,
+                        args.slot, args.luks_uuid, args.store_uuid, args.image_uuid)
     except (OSError, ValueError, InitrdError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
