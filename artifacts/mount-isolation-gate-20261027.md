@@ -32,6 +32,9 @@ read-only at the filesystem level. A [later isolated LUKS2/Btrfs fixture](offlin
 passed the complete release-pair gate with a genuinely read-only superblock;
 the same fixture rejected a read-only bind over a writable superblock. They
 still cannot observe other mount namespaces, writes through a block device,
-a hostile privileged process or later changes. The physical ESP gate has not
-yet passed against an offline read-only ESP, and neither trial proves a
-physical boot.
+a hostile privileged process or later changes. A [stopped-image ESP clone](read-only-esp-full-gate-20261027.md)
+subsequently passed the full ESP/UEFI gate with both vfat flag layers genuinely
+read-only. That clone had already booted from its ESP; a physical read-only ESP
+and firmware acceptance run are still required. The current gate requires
+`BootCurrent` to name known A, so a separate rescue boot would need a
+different reviewed boot-identity policy.

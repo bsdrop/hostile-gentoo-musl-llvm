@@ -740,8 +740,17 @@ covers synthetic state, the present host's expected refusal, and a positive
 run against the running Gentoo VM's real ESP and OVMF A/B entries. That VM
 needed a namespace-local synthetic by-id alias because its Virtio disk has no
 one. The current isolation gate rejects that historical read-only bind trial;
-an offline read-only ESP needs a full positive run. The gate does not write
-NVRAM or prove that physical firmware actually followed the entry.
+a [stopped-image reflink clone](../artifacts/read-only-esp-full-gate-20261027.md)
+then passed the full production gate after its ESP was genuinely remounted
+read-only at both the VFS and superblock layers. The clone was booted from
+that ESP before inspection and used a namespace-local synthetic Virtio by-id
+alias; a physical ESP still needs the same check with a real stable by-id
+path. Because this gate requires `BootCurrent` to be the known A entry, its
+current physical workflow runs from a trusted known A boot after remounting
+the ESP genuinely read-only. A separately booted rescue medium has a
+different `BootCurrent` and cannot pass this exact gate; independent rescue
+validation needs a separately reviewed boot-identity policy. The gate does
+not write NVRAM or prove that physical firmware actually followed the entry.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

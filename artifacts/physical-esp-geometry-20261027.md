@@ -36,5 +36,9 @@ also read successfully. The duplicate-GUID case was synthetic: no second
 disk with a copied GUID was attached to the running VM. Kernel visibility
 does not prove that firmware sees exactly the same device set, and this gate
 still cannot prove that firmware followed the selected entry. A physical
-acceptance run needs a genuinely offline read-only ESP and the complete
-own-key Secure Boot and hardware boot checks.
+acceptance run needs a genuinely read-only physical ESP and the complete
+own-key Secure Boot and hardware boot checks. A separate rescue boot would
+need its own `BootCurrent` policy.
+The [subsequent clone trial](read-only-esp-full-gate-20261027.md) exercised
+these geometry checks inside the complete gate with a read-only vfat
+superblock; the clone had already booted from that ESP.

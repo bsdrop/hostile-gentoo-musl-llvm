@@ -64,6 +64,9 @@ this read-only bind because the same ESP is still mounted writable at
 checks; it is not a positive run under the current production policy.
 The [geometry follow-up](physical-esp-geometry-20261027.md) additionally
 checks both `HD(...)` LBA fields and rejects duplicate visible PARTUUIDs.
+A [later stopped-image clone](read-only-esp-full-gate-20261027.md) passed the
+complete gate after its ESP was genuinely remounted read-only, and rejected
+both a wrong B hash and a read-only bind over the writable ESP.
 
 The gate limits a common split identity: a correctly signed UKI can be copied
 to one ESP while firmware boots a similarly named file from another. It still
