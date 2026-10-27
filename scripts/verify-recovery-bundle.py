@@ -35,6 +35,11 @@ def regular_file(fd: int, description: str) -> os.stat_result:
     return info
 
 
+def file_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (info.st_dev, info.st_ino, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
 def read_bounded_file(path: Path, limit: int, description: str) -> bytes:
     fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
     try:
@@ -140,12 +145,33 @@ def verify_payload(directory_fd: int, name: str, expected: str) -> None:
             while block := stream.read(1024 * 1024):
                 digest.update(block)
         after = os.fstat(fd)
-        identity = lambda info: (info.st_dev, info.st_ino, info.st_size,
-                                 info.st_mtime_ns, info.st_ctime_ns)
-        if identity(before) != identity(after):
+        if file_identity(before) != file_identity(after):
             raise BundleError(f"{name}: changed during verification")
         if digest.hexdigest() != expected:
             raise BundleError(f"{name}: SHA-256 mismatch")
+    finally:
+        os.close(fd)
+
+
+def stream_payload(directory_fd: int, name: str, expected: str) -> None:
+    """Hash the exact bytes written to stdout, with no verification/use gap."""
+    fd = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=directory_fd)
+    try:
+        before = regular_file(fd, name)
+        digest = hashlib.sha256()
+        while block := os.read(fd, 1024 * 1024):
+            digest.update(block)
+            remaining = memoryview(block)
+            while remaining:
+                written = os.write(1, remaining)
+                if written == 0:
+                    raise BundleError(f"{name}: stdout stopped accepting data")
+                remaining = remaining[written:]
+        after = os.fstat(fd)
+        if file_identity(before) != file_identity(after):
+            raise BundleError(f"{name}: changed during streaming")
+        if digest.hexdigest() != expected:
+            raise BundleError(f"{name}: streamed bytes differ from signed SHA-256")
     finally:
         os.close(fd)
 
@@ -160,9 +186,17 @@ def main() -> int:
                         help="trusted exact filename list (not from the bundle)")
     parser.add_argument("--exact-directory", action="store_true",
                         help="reject any directory entry outside the signed profile and signature files")
-    parser.add_argument("--json", action="store_true",
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true",
                         help="emit authenticated manifest digests as one JSON object on success")
+    output.add_argument("--stream-payload", metavar="NAME",
+                        help="write one signed payload to stdout and hash those exact bytes")
     args = parser.parse_args()
+    if args.stream_payload is not None:
+        if not NAME.fullmatch(args.stream_payload):
+            parser.error("--stream-payload requires a safe nonempty filename")
+        if not args.exact_directory:
+            parser.error("--stream-payload requires --exact-directory")
     try:
         if not HEX_SHA256.fullmatch(args.trusted_key_sha256):
             raise BundleError("trusted key SHA-256 must be 64 lowercase hex digits")
@@ -189,15 +223,23 @@ def main() -> int:
                     missing = sorted(expected - actual)
                     extra = sorted(actual - expected)
                     raise BundleError(f"bundle directory mismatch; missing={missing}, extra={extra}")
-            for name in profile:
-                verify_payload(directory_fd, name, entries[name])
-                if not args.json:
-                    print(f"{name}: OK", flush=True)
+            if args.stream_payload is not None:
+                if args.stream_payload not in entries:
+                    raise BundleError("stream payload is absent from the signed profile")
+                stream_payload(directory_fd, args.stream_payload,
+                               entries[args.stream_payload])
+            else:
+                for name in profile:
+                    verify_payload(directory_fd, name, entries[name])
+                    if not args.json:
+                        print(f"{name}: OK", flush=True)
         finally:
             os.close(directory_fd)
     except (BundleError, OSError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
+    if args.stream_payload is not None:
+        return 0
     if args.json:
         print(json.dumps({"manifest_sha256": hashlib.sha256(manifest).hexdigest(),
                           "entries": entries}, sort_keys=True))

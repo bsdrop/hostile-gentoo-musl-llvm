@@ -50,6 +50,48 @@ class RecoveryBundleTests(unittest.TestCase):
              "--trusted-key-sha256", hashlib.sha256(self.public.read_bytes()).hexdigest(),
              "--profile", str(self.profile), *extra], capture_output=True, text=True)
 
+    def stream(self):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.bundle),
+             "--trusted-key", str(self.public),
+             "--trusted-key-sha256", hashlib.sha256(self.public.read_bytes()).hexdigest(),
+             "--profile", str(self.profile), "--exact-directory",
+             "--stream-payload", "payload.bin"], capture_output=True)
+
+    def test_stream_emits_exact_signed_bytes_without_status_text(self):
+        result = self.stream()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, b"expected recovery bytes\n")
+
+    def test_stream_detects_mutated_bytes_after_emitting_them(self):
+        (self.bundle / "payload.bin").write_bytes(b"changed recovery bytes\n")
+        result = self.stream()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"changed recovery bytes\n")
+        self.assertIn(b"streamed bytes differ from signed SHA-256", result.stderr)
+
+    def test_stream_rejects_empty_name_before_binary_output(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.bundle),
+             "--exact-directory", "--stream-payload", ""], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"safe nonempty filename", result.stderr)
+
+    def test_stream_emits_nothing_with_invalid_signature(self):
+        (self.bundle / "SHA256SUMS").write_text("0" * 64 + "  payload.bin\n")
+        result = self.stream()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"signature verification failed", result.stderr)
+
+    def test_stream_emits_nothing_with_extra_directory_entry(self):
+        (self.bundle / "unsolicited.txt").write_text("not in the signed profile\n")
+        result = self.stream()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"bundle directory mismatch", result.stderr)
+
     def test_pinned_signature_and_exact_bytes_pass(self):
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)

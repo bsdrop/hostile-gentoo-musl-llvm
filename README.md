@@ -242,6 +242,9 @@ reproduced both earlier signed bundles byte for byte from reflinked payloads.
 The [read-only Btrfs copies](artifacts/btrfs-keyed-readonly-bundles-20261027.md)
 also rejected ordinary writes and passed the paired signature check; they
 still share the same physical backup disk.
+The [current-generation stream check](artifacts/keyed-stream-bound-receive-20261027.md)
+hashes the exact signed root-stream bytes as they are sent to `btrfs receive`;
+the VM restore stops before making a writable root if that pipeline fails.
 A [signed rescue UKI trial](artifacts/btrfs-signed-rescue-20261026.md) then
 unlocked the reflinked LUKS root, inspected it read-only, and received the
 authenticated stream on a separate Btrfs test disk. Its maintenance shell

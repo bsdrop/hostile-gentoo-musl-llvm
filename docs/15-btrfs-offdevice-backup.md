@@ -222,7 +222,22 @@ both verifier scripts, both trusted profiles and the pinned public key in
 the rescue image's read-only tool share. The paired verifier binds the
 metadata it reads after authentication to the digest in the signed root
 manifest, so a changed metadata file cannot silently change the selected
-home generation.
+home generation. The restore helper then uses the bundle verifier's
+`--stream-payload keyed-root-20261027.send` mode in a `pipefail` pipeline to
+`btrfs receive`. This mode authenticates the manifest, requires an exact
+directory and hashes the **same bytes** written to the receiver. It emits no
+status text on stdout. A changed stream makes the pipeline fail before the
+received snapshot can become a writable root. The
+[sealed-stream read trial](../artifacts/keyed-stream-bound-receive-20261027.md)
+consumed the full signed root stream through this mode.
+
+The receiver may write into the fresh throwaway target before the final hash
+is known. On any pipeline failure, discard that target and restart from a
+fresh one; do not resume it or boot it. This is a read-time integrity check,
+not a pre-write authentication boundary. The older
+[dm-verity rescue trial](../artifacts/btrfs-dmverity-stream-20261026.md)
+provides that stronger boundary for its own historical stream, but its
+hard-coded root hash does not cover this current root/home generation.
 
 Changing even a comment in a listed document requires a fresh file digest,
 signature, and generation. Publish it in a new directory; do not overwrite

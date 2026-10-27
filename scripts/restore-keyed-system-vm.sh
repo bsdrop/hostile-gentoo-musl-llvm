@@ -84,7 +84,13 @@ mount -t btrfs -o subvolid=5 /dev/mapper/cryptroot /mnt/full-root-top
 [[ -z $(btrfs subvolume list /mnt/full-root-top) ]] || {
   echo 'Fresh root Btrfs is not empty' >&2; exit 1
 }
-btrfs receive /mnt/full-root-top < "$root_backup/keyed-root-20261027.send"
+# The verifier hashes the exact bytes sent to receive. Pipefail prevents a
+# received subvolume from becoming a writable root if that hash fails.
+python3 "$share/verify-recovery-bundle.py" "$root_backup" \
+  --trusted-key "$share/recovery-ed25519.pub.pem" \
+  --trusted-key-sha256 4ebb3e37dc5ec1a0e506116825faf1cd0e938532cde940df21b528227c3d876c \
+  --profile "$share/keyed-root-20261027.files" --exact-directory \
+  --stream-payload keyed-root-20261027.send | btrfs receive /mnt/full-root-top
 received=/mnt/full-root-top/keyed-root-20261027
 root_received_uuid=$(btrfs subvolume show "$received" | sed -n \
   's/^[[:space:]]*Received UUID:[[:space:]]*//p' | head -1)
