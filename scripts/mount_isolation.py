@@ -5,7 +5,6 @@ Linux exposes separate VFS mount and filesystem superblock flags in
 This check is limited to the caller's mount namespace.
 """
 
-import os
 import re
 from pathlib import Path
 from typing import Iterable
@@ -24,10 +23,9 @@ def _path(value: str) -> str:
     return ESCAPE.sub(lambda match: chr(int(match[1], 8)), value)
 
 
-def inspect_mountinfo(lines: Iterable[str], target: Path,
-                      device: tuple[int, int], fstype: str) -> tuple:
+def inspect_mountinfo(lines: Iterable[str], target: Path, fstype: str) -> tuple:
     """Return the sole matching mount's identity, or fail closed."""
-    matches = []
+    records = []
     for number, line in enumerate(lines, 1):
         if number > 100000 or len(line) > 65536:
             raise MountIsolationError("mountinfo exceeds inspection limit")
@@ -37,16 +35,18 @@ def inspect_mountinfo(lines: Iterable[str], target: Path,
             raise MountIsolationError(f"malformed mountinfo record {number}")
         if not fields[0].isdigit() or not re.fullmatch(r"[0-9]+:[0-9]+", fields[2]):
             raise MountIsolationError(f"malformed mountinfo device at record {number}")
-        major, minor = (int(item) for item in fields[2].split(":"))
-        if (major, minor) != device:
-            continue
         mountpoint = _path(fields[4])
         root = _path(fields[3])
-        matches.append((int(fields[0]), mountpoint, root, tail[0], fields[5],
-                        tail[2], tail[1]))
-    if len(matches) != 1 or matches[0][1] != str(target):
+        major, minor = (int(item) for item in fields[2].split(":"))
+        records.append((int(fields[0]), mountpoint, root, tail[0], fields[5],
+                        tail[2], tail[1], (major, minor)))
+    selected = [record for record in records if record[1] == str(target)]
+    if len(selected) != 1:
+        raise MountIsolationError("expected exactly one target mount in this namespace")
+    record = selected[0]
+    aliases = [item for item in records if item[7] == record[7]]
+    if len(aliases) != 1:
         raise MountIsolationError("filesystem has another mount in this namespace")
-    record = matches[0]
     if record[3] != fstype:
         raise MountIsolationError("mountinfo filesystem differs from reviewed mount")
     vfs_options, super_options = set(record[4].split(",")), set(record[5].split(","))
@@ -58,7 +58,5 @@ def inspect_mountinfo(lines: Iterable[str], target: Path,
 
 
 def check_exclusive_readonly_mount(target: Path, fstype: str) -> tuple:
-    identity = target.stat().st_dev
-    device = (os.major(identity), os.minor(identity))
     with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
-        return inspect_mountinfo(stream, target, device, fstype)
+        return inspect_mountinfo(stream, target, fstype)

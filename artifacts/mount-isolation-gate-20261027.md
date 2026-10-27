@@ -28,7 +28,10 @@ subvolume alias, a second read-only alias, a wrong filesystem and malformed
 mountinfo.
 
 The current production gates therefore require an offline target mounted
-read-only at the filesystem level. They still cannot observe other mount
-namespaces, writes through a block device, a hostile privileged process or
-later changes. Neither full gate has yet passed against a genuinely offline
-physical Gentoo root or ESP after this tightening.
+read-only at the filesystem level. A [later isolated LUKS2/Btrfs fixture](offline-release-pair-20261027.md)
+passed the complete release-pair gate with a genuinely read-only superblock;
+the same fixture rejected a read-only bind over a writable superblock. They
+still cannot observe other mount namespaces, writes through a block device,
+a hostile privileged process or later changes. The physical ESP gate has not
+yet passed against an offline read-only ESP, and neither trial proves a
+physical boot.

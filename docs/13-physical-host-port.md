@@ -696,7 +696,13 @@ VM's real own-key UKI, LUKS2/Btrfs root and 13 signed modules from a private
 read-only bind mount, with a synthetic by-id name for its Virtio disk. The
 [mount-isolation follow-up](../artifacts/mount-isolation-gate-20261027.md)
 correctly rejects that historical live-VM arrangement under the current
-production policy. A genuinely offline root still needs a full positive run.
+production policy. A [separate LUKS2/Btrfs offline fixture](../artifacts/offline-release-pair-20261027.md)
+subsequently passed the full production gate with one read-only mount and a
+read-only superblock. It contains the reviewed release files and modules,
+not a bootable full OS; a physical target still needs the same check. With
+enforcing SELinux, use a mountpoint whose ancestors and module tree are
+searchable by `modprobe`'s domain; a private 0700 `/run` ancestor made the
+loader-index check fail even when the release content was valid.
 After copying both reviewed UKIs to the **real target ESP**, remount that ESP
 read-only with restrictive FAT file masks and check that its mounted partition,
 GPT EFI System Partition type, UEFI A/B entries and file hashes all agree.
