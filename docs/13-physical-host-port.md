@@ -778,6 +778,15 @@ an independently verifiable immutable B generation or equivalent block
 integrity and a tested rollback protocol. The [read-only ESP clone trial](../artifacts/read-only-esp-full-gate-20261027.md)
 proves the second phase on OVMF, while the [offline release fixture](../artifacts/offline-release-pair-20261027.md)
 proves the first gate's code path. Neither is a physical update transaction.
+Use `cp --reflink=always` for disposable, stopped VM disk images on the same
+Btrfs filesystem; copy the matching stopped OVMF variable store too. Reflink
+copy-on-write protects the original image from ordinary writes to the clone,
+but the clone remains writable and carries the same partition identifiers.
+It therefore cannot preserve a verified B root across this two-boot gap.
+A read-only Btrfs subvolume flag can also be cleared by a privileged writer;
+the [disposable slot experiment](../artifacts/btrfs-reflink-handoff-20261027.md)
+checks this boundary. Do not treat a Btrfs `Generation` field or a reflink as
+a signed root digest or a boot-time integrity check.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain
