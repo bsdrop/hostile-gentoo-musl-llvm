@@ -166,6 +166,10 @@ this does not exercise dm-verity at boot.
 The same physical-only bzImage later reached normal login through an
 [emulated NVMe/LUKS/ext4 direct boot](../artifacts/physical-nvme-direct-boot-20261027.md).
 That run did not use UEFI Secure Boot or the Btrfs verified-root profile.
+A [follow-up VM UKI boot](../artifacts/physical-only-uki-nvme-secureboot-20261027.md)
+did execute the physical-only kernel from an NVMe ESP under own-key OVMF
+Secure Boot and reported strict SELinux Enforcing after pivot. It still
+used a normal ext4 root, not a dm-verity mapping.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

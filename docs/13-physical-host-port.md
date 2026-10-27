@@ -128,6 +128,12 @@ no Virtio disk. It reached the ordinary login prompt after unlocking the
 NVMe root. That direct Linux boot bypassed UEFI Secure Boot and did not
 observe the post-login SELinux state; hardware and signed-UKI boot remain
 separate gates.
+A [separate own-key OVMF/UKI replay](../artifacts/physical-only-uki-nvme-secureboot-20261027.md)
+then booted the same physical-only kernel from an NVMe ESP under VM Secure
+Boot. Its post-pivot guest reported `SecureBoot=1`, `SetupMode=0`, strict
+SELinux `Enforcing`, an ext4 `/dev/mapper/cryptroot` root and no lost audit
+records. It used the VM test key and emulated devices; it is still not a
+motherboard or physical GPU result.
 Name each inventoried NIC driver's actual Kconfig symbol with
 `--network-driver`; the gate verifies it is built but cannot prove the PCI ID
 matches that driver. After `modules_install` and `depmod`, run the
