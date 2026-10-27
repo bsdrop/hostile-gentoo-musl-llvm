@@ -174,6 +174,11 @@ An additional [physical-profile signer run](../artifacts/physical-profile-own-ke
 booted that normal ext4 image under a separate disposable PK/KEK/db hierarchy
 and confirmed exact live firmware anchors. It likewise did not enable a
 physical verified-root opener.
+The [offline physical candidate checker](17-physical-verified-root-candidate.md)
+now accepts a separately pinned manifest and verifies a variable-size ext4
+image and its complete dm-verity tree without the VM's fixed UUIDs or 32 GiB
+geometry. A small real-image corruption test passed. It does not yet bind a
+physical initrd, signed UKI or live storage chain to that manifest.
 
 The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
 to the encrypted Btrfs image store. Its pre-mount hook replaces that root

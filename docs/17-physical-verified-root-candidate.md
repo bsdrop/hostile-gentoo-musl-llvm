@@ -1,0 +1,76 @@
+# Physical verified-root candidate gate
+
+[`verify-physical-verity-candidate.py`](../scripts/verify-physical-verity-candidate.py)
+checks a file-backed dm-verity candidate **before** a physical UKI is signed.
+It does not itself authorize signing or boot. The caller supplies a manifest
+SHA-256 retained outside the candidate store, and independently supplies the
+expected slot, final kernel release, LUKS UUID, Btrfs store UUID and ext4 image
+UUID. A manifest copied from the candidate with a freshly computed digest is
+not an independent trust anchor.
+
+The canonical ASCII `physical-file-v1` manifest has exactly these fields in
+this order, with one trailing newline:
+
+```text
+format=physical-file-v1
+release=<final -strict kernel release>
+slot=<A or B>
+luks_uuid=<LUKS2 UUID>
+store_uuid=<Btrfs UUID>
+root_uuid=<ext4 image UUID>
+subvolume=<direct top-level @NAME>
+data_file=root.ext4
+data_bytes=<multiple of 4096, at least 4 MiB>
+hash_file=root.hash
+hash_bytes=<multiple of 4096>
+hash_sha256=<64 lowercase hex digits>
+data_blocks=<data_bytes / 4096>
+salt=<64 lowercase hex digits>
+root_hash=<64 lowercase hex digits>
+```
+
+The checker rejects duplicate, reordered and extra fields; malformed or
+reused UUIDs; unsafe names; geometry mismatches; symlinks and hard links for
+the three files; unexpected file sizes; a changed full hash tree; and a wrong
+ext4 UUID or type. It runs `veritysetup verify` over the complete declared
+data range with explicit SHA-256, 4096-byte blocks, format 1 and no on-disk
+superblock. It hashes the data before and after that pass, then checks file
+identity and tree and manifest digests again to detect ordinary concurrent
+changes. Its JSON result includes the full data digest and authenticated root
+hash.
+
+Run it against a **stopped** candidate with a separately retained manifest
+digest. Keep the input paths on a read-only view of the reviewed encrypted
+store. Use a private host session and take the independent values from the
+installation inventory, not from the candidate manifest:
+
+```sh
+taskset -c 10,11 nice -n 10 python3 scripts/verify-physical-verity-candidate.py \
+  --manifest "$REVIEWED_MANIFEST" \
+  --manifest-sha256 "$INDEPENDENT_MANIFEST_SHA256" \
+  --slot-dir "$READ_ONLY_STORE/@physical-B" \
+  --slot B --release "$EXPECTED_STRICT_RELEASE" \
+  --luks-uuid "$EXPECTED_LUKS_UUID" \
+  --store-uuid "$EXPECTED_STORE_UUID" \
+  --root-uuid "$EXPECTED_IMAGE_UUID"
+```
+
+The checker has **no proof** that the path is on that LUKS2/Btrfs device, that
+the subvolume is read-only, or that a privileged concurrent writer cannot
+change its bytes after verification. It does not inspect SELinux labels or
+the contents of the ext4 root, stage an A/B update, or sign a UKI. The current
+physical signer and initrd gate still reject VM verified-root hooks, and the
+physical-profile boot remains a normal mutable root. A physical release needs
+a separate mount/device-chain gate, complete content and policy audit, a
+physical initrd bound to this manifest, signed-UKI inspection, and an actual
+own-key NVMe/AHCI boot with recovery tests before this can be a signing gate.
+
+The focused test creates a 4 MiB ext4 image and format-1 dm-verity tree with
+the real host tools. The intact candidate passes; a changed data block, a
+changed tree byte, and an incorrect independently supplied manifest digest
+fail. Run with:
+
+```sh
+taskset -c 10,11 nice -n 10 python3 -m unittest \
+  tests.test_verify_physical_verity_candidate -v
+```
