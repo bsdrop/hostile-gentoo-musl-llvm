@@ -125,6 +125,13 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertIn("rescue mode is separate", result.stderr)
         self.assertFalse(self.output.exists())
 
+    def test_physical_profile_refuses_verified_root_trial(self):
+        result = self.run_builder(extra=("--root-fs", "btrfs", "--root-subvol",
+                                         "@restored", "--verified-root-trial"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("verified-root trial is VM-only", result.stderr)
+        self.assertFalse(self.output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

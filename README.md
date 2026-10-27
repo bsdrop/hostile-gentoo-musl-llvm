@@ -77,6 +77,11 @@ no reference to this text, then file that.
   authenticated current signed Btrfs streams on a different physical disk,
   restored fresh root and home LUKS2 volumes, signed a UKI for the new root,
   and cold-booted with own-key Secure Boot and strict SELinux Enforcing.
+- A [full Gentoo verified-root VM trial](artifacts/full-gentoo-verity-root-trial-20261027.md)
+  reflinked a stopped encrypted disk, verified a complete ext4 root through
+  dm-verity, mounted it under a signed UKI and loaded strict SELinux policy.
+  Corrupted data/tree and a missing verification hook failed before normal
+  init; writable-state separation remains to be built.
 - A physical-host port plan with read-only hardware inventory and separate Intel, AMD, Nouveau,
   and glibc/NVIDIA driver paths. The physical install remains untested
   ([docs/13-physical-host-port.md](docs/13-physical-host-port.md)).
@@ -138,6 +143,10 @@ and is not committed.
     GPU/CPU/storage profiles, and the remaining hardware-specific boot requirements.
 15. [docs/14-kernel-candidates.md](docs/14-kernel-candidates.md) — Zen and linux-hardened
     candidate versions, comparison gates, and current validation status.
+16. [docs/15-btrfs-offdevice-backup.md](docs/15-btrfs-offdevice-backup.md) —
+    encrypted, off-device Btrfs backup and restore evidence.
+17. [docs/16-verified-root.md](docs/16-verified-root.md) — signed UKI and
+    dm-verity root design, VM evidence, and the remaining physical-host work.
 
 Code-only appendices: [docs/musl-code.md](docs/musl-code.md) (musl config: make.conf, USE, kernel,
 patches) and [docs/glibc-code.md](docs/glibc-code.md) (glibc desktop config: the GNOME/KDE/browser

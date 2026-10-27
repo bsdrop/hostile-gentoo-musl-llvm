@@ -107,7 +107,8 @@ def cert_der_sha256(data: bytes) -> str:
 
 
 def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
-                  root_fs: str, root_subvol: str | None) -> None:
+                  root_fs: str, root_subvol: str | None,
+                  verified_root_trial: bool = False) -> None:
     if not UUID.fullmatch(expected_luks) or not UUID.fullmatch(expected_root):
         raise UkiError("expected LUKS and root UUIDs must be canonical lowercase UUIDs")
     if root_fs not in ("ext4", "btrfs"):
@@ -118,6 +119,8 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
                                (root_subvol is None or not ROOT_SUBVOL.fullmatch(root_subvol) or
                                 root_subvol in ("@home", "@swap", "@snapshots"))):
         raise UkiError("expected Btrfs root subvolume is malformed or reserved")
+    if verified_root_trial and (root_fs != "btrfs" or root_subvol != "@restored"):
+        raise UkiError("verified-root trial requires the fixed Btrfs image store")
     if b"\0" in data or b"\r" in data or not data.endswith(b"\n") or data.count(b"\n") != 1:
         raise UkiError("kernel command line must be one LF-terminated line without NUL")
     try:
@@ -136,7 +139,7 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
         found = [token.split("=", 1)[1] for token in tokens
                  if token.startswith(key + "=")]
         expected_count = 1 if key != "rootflags" else 0
-        if key == "rootflags" and root_fs == "btrfs":
+        if key == "rootflags" and (root_fs == "btrfs" or verified_root_trial):
             expected_count = 1
         if len(found) != expected_count:
             raise UkiError(f"kernel command line has an unexpected {key} count")
@@ -147,9 +150,13 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
         raise UkiError("kernel command line LUKS identity is malformed or inconsistent")
     if root != f"UUID={expected_root}":
         raise UkiError("kernel command line root UUID differs from the target")
-    if f"rootfstype={root_fs}" not in tokens:
+    expected_mount_fs = "ext4" if verified_root_trial else root_fs
+    if f"rootfstype={expected_mount_fs}" not in tokens:
         raise UkiError("kernel command line root filesystem differs from the target")
-    if root_fs == "btrfs":
+    if verified_root_trial:
+        if tokens.count("rootflags=noload") != 1:
+            raise UkiError("verified-root trial must make the Btrfs store unmountable as root")
+    elif root_fs == "btrfs":
         rootflags = next(token.split("=", 1)[1] for token in tokens
                          if token.startswith("rootflags="))
         if not rootflags.startswith("subvol="):
@@ -189,7 +196,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         if not RELEASE.fullmatch(release_data):
             raise UkiError("reviewed kernel release is malformed")
         check_cmdline((input_dir / "cmdline").read_bytes(), args.luks_uuid,
-                      args.root_uuid, args.root_fs, args.root_subvol)
+                      args.root_uuid, args.root_fs, args.root_subvol,
+                      args.verified_root_trial)
         run(["sbverify", "--cert", str(input_dir / "cert"), str(input_dir / "uki")],
             "UKI PE signature")
         sections = [f"--dump-section=.{section}={section_dir / section}"
@@ -234,6 +242,8 @@ def main() -> int:
                         help="independently inventoried root filesystem UUID")
     parser.add_argument("--root-fs", choices=("ext4", "btrfs"), required=True)
     parser.add_argument("--root-subvol", help="required for Btrfs: expected direct @NAME slot")
+    parser.add_argument("--verified-root-trial", action="store_true",
+                        help="trial UKI: Btrfs image store with an intentionally invalid ext4 root fallback")
     args = parser.parse_args()
     try:
         report = verify(args)

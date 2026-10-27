@@ -1,0 +1,12 @@
+format=full-v1
+luks_uuid=391b7412-33d0-4387-a894-960de0ccd888
+filesystem_uuid=8a1f76df-b194-4dc9-a884-f2bec8789d1c
+subvolume=@verity-full-candidate
+data_file=root.ext4
+data_bytes=34359738368
+hash_file=root.hash
+hash_bytes=270553088
+hash_sha256=dca952720e2d99dea0ec1424b9b64de00bf3b12f2524783cb40f87ff49bc3fe2
+data_blocks=8388608
+salt=44c27391cc94ef20142304c105842789e2dcffd4478d10538d66e7b4c58170b6
+root_hash=ca1787d13f20f8ec2d77ed34322c51b0b24ee720954cd40fc8adde5bfb833309

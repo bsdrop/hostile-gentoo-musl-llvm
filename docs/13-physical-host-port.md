@@ -787,13 +787,16 @@ A read-only Btrfs subvolume flag can also be cleared by a privileged writer;
 the [disposable slot experiment](../artifacts/btrfs-reflink-handoff-20261027.md)
 checks this boundary. Do not treat a Btrfs `Generation` field or a reflink as
 a signed root digest or a boot-time integrity check.
-The [verified-root direction](16-verified-root.md),
-[signed rescue image probe](../artifacts/verity-root-image-boot-probe-20261027.md)
-and [LUKS-internal signed-initrd follow-up](../artifacts/verity-root-embedded-auto-20261027.md)
-exercise dm-verity read-time rejection on a small ext4 image. The follow-up
-binds the root hash to a signed UKI and runs a fail-closed pre-mount hook,
-but deliberately stops before normal root pivot. The normal Btrfs slots
-still have the physical handoff gap.
+The [verified-root direction](16-verified-root.md) advanced from a
+[small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
+and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)
+to a [full Gentoo image trial](../artifacts/full-gentoo-verity-root-trial-20261027.md).
+The full image mounted through dm-verity and supplied an enforcing strict
+SELinux policy. Separate data and tree corruption clones were rejected, and a
+signed no-hook image could not mount the mutable Btrfs store. The trial stops
+before normal init; writable state, safe updates and a physical boot still
+need design and validation. The normal Btrfs slots retain the physical
+handoff gap.
 An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
 unlocked a LUKS test root and received the authenticated Btrfs stream, but its
 maintenance shell ran before SELinux policy loading and its target was plain

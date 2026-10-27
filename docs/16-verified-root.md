@@ -12,10 +12,19 @@ The [follow-up signed initrd probe](../artifacts/verity-root-embedded-auto-20261
 placed the data and tree inside the test LUKS2/Btrfs disk and bound their
 root hash to a signed UKI. A pre-mount hook opened the verified image
 automatically and stopped before pivot; both data corruption and tree
-corruption were rejected on disposable clones. The root image is still only
-a two-file fixture, so the ordinary A/B boots remain mutable.
-The `Probe-Verity-Auto.efi` artifact belongs only to the isolated VM trial.
-It stops in the initrd and must not be installed as a physical A/B boot entry.
+corruption were rejected on disposable clones. That first image contained
+only two probe files.
+The [full Gentoo image trial](../artifacts/full-gentoo-verity-root-trial-20261027.md)
+then reflinked a stopped, encrypted VM disk, copied the complete root with
+owners, ACLs, hardlinks and SELinux labels into ext4, verified its full
+dm-verity tree, and booted a signed UKI. Dracut mounted the image at
+`/sysroot` and loaded its strict SELinux policy with enforcement active.
+Separate clones with changed tree or data bytes failed before pivot. A UKI
+without the opener also failed to mount the old Btrfs root. This trial still
+stops before normal init, and the ordinary A/B boots remain mutable.
+`Probe-Verity-Auto.efi` and `Full-Gentoo-Verity-FinalTrial.efi` belong only
+to isolated VM trials. They stop in the initrd and must not be installed as
+physical A/B boot entries.
 
 ## Trust path to build
 
@@ -44,25 +53,34 @@ The [kernel dm-verity documentation](https://docs.kernel.org/admin-guide/device-
 defines the target as read-only and describes the root digest, salt, block
 layout and corruption modes. It also notes that an on-disk verity header is
 not authenticated by the kernel; the signed initrd must use reviewed
-parameters. `CONFIG_DM_VERITY=y` and `CONFIG_DM_BUFIO=y` already exist in the
-separate [V1 rescue kernel fragment](../config/kernel-verity.fragment). They
-must be selected and verified for a normal verified-root profile before that
-profile can boot; the current PAMD5B normal kernel has dm-verity disabled.
+parameters. `CONFIG_DM_VERITY=y` and `CONFIG_DM_BUFIO=y` exist in the separate
+[V1 trial kernel fragment](../config/kernel-verity.fragment) and were used in
+the full-root trial. They must be selected and verified for a normal
+verified-root profile; the current PAMD5B normal kernel has dm-verity disabled.
+
+The trial UKI signs `rootfstype=ext4 rootflags=noload` while the UUID points
+to the encrypted Btrfs image store. Its pre-mount hook replaces that root
+with the dm-verity ext4 mapping. In a signed **no-hook** negative boot, Dracut
+detected Btrfs but the kernel rejected `noload` for Btrfs, so the mutable
+store did not mount as `/sysroot`. The [trial signing gate](../scripts/build-exported-uki.sh)
+and [independent UKI verifier](../scripts/verify-signed-uki.py) require this
+fixed fail-closed command line. This profile is VM-only.
 
 ## Decisions required before a physical trial
 
-- Choose and test a production block layout. The probe demonstrates images
-  and trees held as private files inside unlocked Btrfs, with reflink staging
-  and read-only loop plus dm-verity mappings. Dedicated block volumes reduce
-  file lookup complexity. Neither layout boots a complete normal root yet.
+- Choose and test a production block layout. The full trial mounted a
+  complete Gentoo image and tree held as private files inside unlocked Btrfs,
+  using read-only loops and dm-verity. Dedicated block volumes reduce file
+  lookup complexity. Neither layout has completed a normal service boot yet.
 - Define an authenticated boot manifest with exact LUKS UUID, filesystem
   identity, slot, data size, block geometry, hash algorithm, salt, root hash,
   and release. Bind it to a normal signed UKI and reject missing, duplicate
   or override parameters. Keep private signing material off the candidate
   root and ESP.
-- Decide the writable-state split and strict SELinux labels before making
-  root read-only. A root image lacking `/var` or policy state cannot boot a
-  real Gentoo installation merely because dm-verity opens.
+- Decide the writable-state split and strict SELinux labels before normal
+  pivot. The full trial contains `/var` and policy files but keeps the whole
+  image read-only; OpenRC, logs, package state and user data need separate
+  writable homes before it can boot services.
 - Decide corruption behavior and recovery. The default tested behavior
   returned I/O errors and left status `corrupted`. A restart-on-corruption
   option needs a boot-loop-safe rollback design; never use
@@ -79,6 +97,6 @@ The image, its hash tree and any reflinked staging copy can share a device.
 dm-verity supplies read integrity when the trusted root hash is anchored in
 the signed boot path; it does not supply device-loss redundancy, update
 atomicity, or confidentiality by itself. The first probe used unencrypted
-attached disks; the follow-up kept those files inside the disposable LUKS2
-root. This is test encryption, not a full physical disk-loss or live-tamper
+attached disks; both follow-ups kept those files inside disposable LUKS2
+roots. This is test encryption, not a full physical disk-loss or live-tamper
 result.

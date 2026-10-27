@@ -33,6 +33,16 @@ class SignedUkiPolicyTests(unittest.TestCase):
         MODULE.check_cmdline(btrfs.replace("subvol=@", "subvol=@B").encode(),
                              LUKS, ROOT_UUID, "btrfs", "@B")
 
+    def test_verified_root_trial_cannot_fall_back_to_writable_btrfs(self):
+        trial = (ROOT / "config/verified-root/full-v1.cmdline.template").read_text()
+        trial = trial.replace("__LUKS_UUID__", LUKS).replace("__ROOT_UUID__", ROOT_UUID)
+        MODULE.check_cmdline(trial.encode(), LUKS, ROOT_UUID, "btrfs", "@restored", True)
+        for unsafe in (trial.replace("rootfstype=ext4", "rootfstype=btrfs"),
+                       trial.replace("rootflags=noload", "rootflags=subvol=@restored")):
+            with self.subTest(unsafe=unsafe[-110:]), self.assertRaises(MODULE.UkiError):
+                MODULE.check_cmdline(unsafe.encode(), LUKS, ROOT_UUID,
+                                     "btrfs", "@restored", True)
+
     def test_recovery_or_selinux_bypass_is_rejected(self):
         for suffix in (" rw", " rd.break=pre-mount", " enforcing=00",
                        " selinux=0", " init=/bin/sh"):
