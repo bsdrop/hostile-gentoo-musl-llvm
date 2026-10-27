@@ -234,10 +234,10 @@ consumed the full signed root stream through this mode.
 The receiver may write into the fresh throwaway target before the final hash
 is known. On any pipeline failure, discard that target and restart from a
 fresh one; do not resume it or boot it. This is a read-time integrity check,
-not a pre-write authentication boundary. The older
-[dm-verity rescue trial](../artifacts/btrfs-dmverity-stream-20261026.md)
-provides that stronger boundary for its own historical stream, but its
-hard-coded root hash does not cover this current root/home generation.
+not a pre-write authentication boundary. The
+[current-generation signed dm-verity rescue](../artifacts/keyed-verity-signed-rescue-20261027.md)
+provides that boundary for the root and home streams by checking both
+against pinned root hashes before exposing the mappings to a receiver.
 
 Changing even a comment in a listed document requires a fresh file digest,
 signature, and generation. Publish it in a new directory; do not overwrite
@@ -279,9 +279,12 @@ varstore. Its embedded
 [`open-keyed-recovery-verity.sh`](../scripts/open-keyed-recovery-verity.sh)
 opened both current root and home streams read-only, authenticated their
 complete contents through the mappings and rejected one-byte data and hash
-tree changes made only to disposable reflinks. This trial did not run
-`btrfs receive` from those mappings or test a physical machine. The sidecar
-remains a reflinked copy on the same backup filesystem, so replicate the
+tree changes made only to disposable reflinks. A
+[write-mode follow-up](../artifacts/keyed-verity-receive-20261027.md)
+received both streams from those mappings into a fresh LUKS2/Btrfs scratch
+target and verified both snapshots after a separate signed rescue VM boot.
+Physical-host recovery remains untested. The sidecar remains a reflinked
+copy on the same backup filesystem, so replicate the
 complete signed bundles and sidecar to separately held encrypted media before
 treating them as a device-loss recovery set. Keep the private signer and
 independent public-key pin separate from that media.

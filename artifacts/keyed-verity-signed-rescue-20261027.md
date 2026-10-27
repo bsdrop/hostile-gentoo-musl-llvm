@@ -80,3 +80,7 @@ hosts, or loss of the trusted signing machine. The virtualized host controls
 QEMU and its backing files. Reflinks share storage extents and do not form an
 independent backup; the complete signed bundles and sidecar still need a
 separate encrypted device and an independently held recovery key pin.
+
+A [later trial](keyed-verity-receive-20261027.md) performed a write-mode
+`btrfs receive` from both current mappings into a fresh LUKS2/Btrfs target
+and checked the result after a separate signed rescue boot.

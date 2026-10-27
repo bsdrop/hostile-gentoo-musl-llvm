@@ -53,14 +53,16 @@ five-file Ed25519 bundle still authenticated with manifest SHA-256
 `231a4e728a1d8b1888ab3976cd3dec492574a49ad3abf39a6eba735cad241eef`.
 The original project VMs were not stopped or modified.
 
-This is a **host-side format, signing and verification trial**. No current
-generation dm-verity mapping was opened in a rescue VM, and no `btrfs
-receive` or cold boot was rerun through that mapping. The earlier
+At this stage only host-side format, signing and verification were tested.
+The later [signed rescue trial](keyed-verity-signed-rescue-20261027.md)
+opened both current-generation dm-verity mappings in a VM and rejected
+changed data and hash-tree reflinks. The earlier
 [read-time rescue trial](btrfs-dmverity-stream-20261026.md) used a different
-stream and root hash. A future rescue UKI must authenticate this sidecar and
-original paired manifests, present the data/hash files as read-only block
-devices, open dm-verity using the signed root hashes and feed only the
-verified mapping to the receiver. Keep the recovery public-key fingerprint
-and current-generation decision on independent media; a valid older signed
+stream and root hash. Keep the recovery public-key fingerprint and
+current-generation decision on independent media; a valid older signed
 sidecar can otherwise be replayed. The signer presently lives on the same
 host as this experiment, so its physical custody still needs separation.
+
+The next [write-mode follow-up](keyed-verity-receive-20261027.md) received
+both streams from those signed mappings into a fresh LUKS2/Btrfs target and
+verified the persisted snapshots after a separate rescue VM boot.

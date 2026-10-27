@@ -47,3 +47,7 @@ failure. A dm-verity mapping or physically write-protected source would
 authenticate blocks before the receiver processes them. The older
 [dm-verity trial](btrfs-dmverity-stream-20261026.md) covered a different
 stream and its metadata cannot be reused for this generation.
+
+A [subsequent signed rescue trial](keyed-verity-receive-20261027.md)
+authenticated this generation with its own dm-verity sidecar, received both
+streams in write mode and read them back after a separate VM boot.
