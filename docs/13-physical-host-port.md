@@ -360,8 +360,33 @@ release contains 13 signed `.ko` files because AMDGPU also emits
 
 ```sh
 python3 scripts/verify-module-signatures.py RELEASE BUILD_CERT.x509 \
-  --allowlist config/hardware/physical-amd-r8169-modules.paths
+  --allowlist config/hardware/physical-amd-r8169-modules.paths \
+  --build-cert-sha256 "$BUILD_CERT_SHA256"
 ```
+
+The verifier now inventories the entire `lib/modules/RELEASE/` tree. A `.ko`
+under `extra/`, `updates/`, or another directory outside `kernel/` fails if
+it is not explicitly approved. For a separately signed external driver,
+record every external `.ko` path relative to the release directory in a
+private `EXTERNAL_PATHS` file and supply both independently retained
+certificate hashes:
+
+```sh
+python3 scripts/verify-module-signatures.py RELEASE BUILD_CERT.x509 \
+  --root "$STAGED_ROOT" --allowlist REVIEWED_KERNEL_PATHS \
+  --build-cert-sha256 "$BUILD_CERT_SHA256" \
+  --external-allowlist "$EXTERNAL_PATHS" \
+  --external-certificate "$EXTERNAL_CERT" \
+  --external-cert-sha256 "$EXTERNAL_CERT_SHA256"
+```
+
+Each module is snapshotted before `modinfo` and PKCS#7 verification. The
+external signer must differ from the in-tree build signer, and the full
+vermagic must agree across the installed set. Re-run `depmod`
+after installation and check actual module loading in a disposable boot;
+this signature and inventory gate does not test runtime device probing.
+The [mixed-signer trial](../artifacts/whole-module-tree-signatures-20261027.md)
+exercised the failure and success paths with preserved signed Gentoo modules.
 
 PAMD2 booted with SELinux Enforcing, auditd and seatd running, but fails the
 revised gate because the old LSM list named Landlock and Yama without
@@ -495,7 +520,8 @@ It refuses to replace an output, checks key ownership/mode and key/cert match, c
 the **full** `vermagic` against an in-tree module exported from the same trusted kernel build,
 and verifies the appended PKCS#7 signature against the pinned certificate before
 publishing. Install that exact signed file into the matching kernel's module tree, run
-`depmod -a KERNEL_RELEASE`, and test `modprobe` plus module removal in a disposable boot.
+`depmod -a KERNEL_RELEASE`, run the whole-release signature inventory above,
+and test `modprobe` plus module removal in a disposable boot.
 `config/hardware/module-trust-probe/` provides a tiny no-device test module for this gate.
 In the disposable guest, copy that directory to a private location and run
 `make LLVM=1 -C /usr/src/linux M="$PWD" modules`; export its unsigned `.ko` and one in-tree
