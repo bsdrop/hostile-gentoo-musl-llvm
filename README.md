@@ -81,7 +81,10 @@ no reference to this text, then file that.
   reflinked a stopped encrypted disk, verified a complete ext4 root through
   dm-verity, mounted it under a signed UKI and loaded strict SELinux policy.
   Corrupted data/tree and a missing verification hook failed before normal
-  init; writable-state separation remains to be built.
+  init. A [follow-up service boot](artifacts/verified-root-service-boot-20261027.md)
+  separated encrypted writable state, reached OpenRC with SELinux Enforcing,
+  activated encrypted swap and dynamic DNS, and rejected missing state before
+  pivot. This remains a VM trial; the physical update path is unfinished.
 - A physical-host port plan with read-only hardware inventory and separate Intel, AMD, Nouveau,
   and glibc/NVIDIA driver paths. The physical install remains untested
   ([docs/13-physical-host-port.md](docs/13-physical-host-port.md)).

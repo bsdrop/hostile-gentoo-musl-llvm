@@ -1,0 +1,12 @@
+format=service-v1
+luks_uuid=391b7412-33d0-4387-a894-960de0ccd888
+filesystem_uuid=8a1f76df-b194-4dc9-a884-f2bec8789d1c
+subvolume=@verity-service-v1
+data_file=root.ext4
+data_bytes=34359738368
+hash_file=root.hash
+hash_bytes=270553088
+hash_sha256=f9c0ab29b5d1a34d057f6bd575d5604db194377801de59ea71d82d3108e101fd
+data_blocks=8388608
+salt=6ab4c18ca168c30fcb62444f205d992d52fe767b11af7ace44c9c0f8585be1cb
+root_hash=0008a8098c16a499d47bb977e15288bcf553405b41138ef267b8da22a233de64

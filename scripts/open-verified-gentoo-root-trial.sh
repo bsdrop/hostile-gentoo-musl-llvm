@@ -1,6 +1,6 @@
 #!/bin/bash
 # Disposable full-root trial. A signed initrd manifest authenticates the
-# dm-verity root; the caller must stop before normal pivot until state is split.
+# dm-verity root. The service variant has a separate pre-pivot state gate.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -8,12 +8,25 @@ export PATH
 [[ $# -eq 0 && $EUID -eq 0 ]] || { echo 'Run as root in the trial initrd without arguments' >&2; exit 2; }
 
 fail() { echo "Verified Gentoo root: $*" >&2; exit 1; }
-manifest=/etc/gentooshit-verified-root/full-v1.manifest
+full_manifest=/etc/gentooshit-verified-root/full-v1.manifest
+service_manifest=/etc/gentooshit-verified-root/service-v1.manifest
+[[ -f $full_manifest && ! -e $service_manifest ||
+   -f $service_manifest && ! -e $full_manifest ]] ||
+  fail 'expected exactly one signed-initrd root manifest'
+if [[ -f $service_manifest ]]; then
+  manifest=$service_manifest
+  expected_format=format=service-v1
+  expected_subvolume=subvolume=@verity-service-v1
+else
+  manifest=$full_manifest
+  expected_format=format=full-v1
+  expected_subvolume=subvolume=@verity-full-candidate
+fi
 [[ -f $manifest && ! -L $manifest && $(stat -c '%u:%g:%a' "$manifest") == 0:0:600 ]] ||
   fail 'signed-initrd manifest is missing or unsafe'
 mapfile -t fields < "$manifest"
-[[ ${#fields[@]} -eq 12 && ${fields[0]} == format=full-v1 &&
-   ${fields[3]} == subvolume=@verity-full-candidate &&
+[[ ${#fields[@]} -eq 12 && ${fields[0]} == "$expected_format" &&
+   ${fields[3]} == "$expected_subvolume" &&
    ${fields[4]} == data_file=root.ext4 &&
    ${fields[5]} == data_bytes=34359738368 &&
    ${fields[6]} == hash_file=root.hash &&
@@ -86,7 +99,7 @@ trap cleanup EXIT
 mount -t btrfs -o ro,noatime,nosuid,nodev,noexec,subvolid=5 \
   /dev/mapper/cryptroot "$store" || fail 'cannot mount encrypted image store'
 store_mounted=1
-slot=$store/@verity-full-candidate
+slot=$store/${expected_subvolume#subvolume=}
 data=$slot/root.ext4
 tree=$slot/root.hash
 [[ -d $slot && ! -L $slot && $(stat -c '%u:%g:%a' "$slot") == 0:0:700 &&

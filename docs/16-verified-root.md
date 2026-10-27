@@ -22,9 +22,18 @@ dm-verity tree, and booted a signed UKI. Dracut mounted the image at
 Separate clones with changed tree or data bytes failed before pivot. A UKI
 without the opener also failed to mount the old Btrfs root. This trial still
 stops before normal init, and the ordinary A/B boots remain mutable.
+The [service boot trial](../artifacts/verified-root-service-boot-20261027.md)
+reflinked that stopped LUKS disk and full ext4 image, changed the verified
+image's `fstab`, and signed a new root hash into a VM UKI. It reached OpenRC
+with strict SELinux enforcing: `/` stayed read-only on dm-verity, `/var` and
+`/home` came from a separate writable subvolume inside LUKS, `/tmp` was
+tmpfs, the existing encrypted Btrfs swapfile activated, and DHCP updated a
+single labeled writable DNS file bound over `/etc/resolv.conf`. A disposable
+clone missing that file stopped in the initrd before policy load or pivot.
 `Probe-Verity-Auto.efi` and `Full-Gentoo-Verity-FinalTrial.efi` belong only
-to isolated VM trials. They stop in the initrd and must not be installed as
-physical A/B boot entries.
+to isolated VM trials and stop in the initrd. The service-trial UKI does
+reach normal init, but is also VM-only and must not be installed as a
+physical A/B boot entry.
 
 ## Trust path to build
 
@@ -71,16 +80,18 @@ fixed fail-closed command line. This profile is VM-only.
 - Choose and test a production block layout. The full trial mounted a
   complete Gentoo image and tree held as private files inside unlocked Btrfs,
   using read-only loops and dm-verity. Dedicated block volumes reduce file
-  lookup complexity. Neither layout has completed a normal service boot yet.
+  lookup complexity. The file-backed layout completed a normal VM service
+  boot; dedicated volumes and physical storage remain untested.
 - Define an authenticated boot manifest with exact LUKS UUID, filesystem
   identity, slot, data size, block geometry, hash algorithm, salt, root hash,
   and release. Bind it to a normal signed UKI and reject missing, duplicate
   or override parameters. Keep private signing material off the candidate
   root and ESP.
-- Decide the writable-state split and strict SELinux labels before normal
-  pivot. The full trial contains `/var` and policy files but keeps the whole
-  image read-only; OpenRC, logs, package state and user data need separate
-  writable homes before it can boot services.
+- Turn the tested VM state split into a production profile. Provision and
+  label `/var`, `/home`, swap and resolver state reproducibly; review the
+  remaining boot AVCs and OpenRC warnings without weakening enforcement.
+  Define an offline build, promotion and rollback path for the verified root
+  and its policy before installing it on physical hardware.
 - Decide corruption behavior and recovery. The default tested behavior
   returned I/O errors and left status `corrupted`. A restart-on-corruption
   option needs a boot-loop-safe rollback design; never use
@@ -97,6 +108,8 @@ The image, its hash tree and any reflinked staging copy can share a device.
 dm-verity supplies read integrity when the trusted root hash is anchored in
 the signed boot path; it does not supply device-loss redundancy, update
 atomicity, or confidentiality by itself. The first probe used unencrypted
-attached disks; both follow-ups kept those files inside disposable LUKS2
-roots. This is test encryption, not a full physical disk-loss or live-tamper
-result.
+attached disks; later trials kept those files inside disposable LUKS2
+roots. Reflinked raw LUKS disk copies
+retain the same key and UUID, so keep each clone isolated and never present
+two copies to one guest. This is test encryption, not a full physical
+disk-loss or live-tamper result.

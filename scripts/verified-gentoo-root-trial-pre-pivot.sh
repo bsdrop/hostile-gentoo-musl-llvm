@@ -1,6 +1,5 @@
 #!/bin/sh
-# Sourced after Dracut's SELinux pre-pivot hook. Stop before normal init until
-# writable state and a safe update/rollback path have been implemented.
+# Sourced after Dracut's SELinux pre-pivot hook.
 if [ ! -r /sys/fs/selinux/enforce ]; then
     mount -t selinuxfs selinuxfs /sys/fs/selinux ||
         die 'Cannot inspect SELinux enforcement after policy loading'
@@ -19,6 +18,12 @@ fi
 if ! veritysetup status gentooshit-verified-root |
      grep -Eq '^[[:space:]]*status:[[:space:]]+verified[[:space:]]*$'; then
     die 'Verified Gentoo root mapping is no longer healthy'
+fi
+if [ -f /etc/gentooshit-verified-root/service-v1.manifest ]; then
+    /usr/bin/mount-verified-gentoo-state-trial.sh ||
+        die 'Encrypted writable state failed; refusing normal pivot'
+    warn 'Verified Gentoo root, enforcing SELinux and separate state passed pre-pivot gates'
+    return 0
 fi
 warn 'Full Gentoo image and enforcing SELinux policy passed; normal pivot remains disabled'
 emergency_shell -n verified-gentoo-root 'Inspect the verified full-root trial'
