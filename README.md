@@ -235,6 +235,10 @@ untested. The external recovery bundle now has a dedicated Ed25519 signature
 over its SHA-256 manifest; the [verifier](scripts/verify-recovery-bundle.py)
 pins the public key, requires an exact file profile, and checks every listed
 byte before restoration ([run record](artifacts/btrfs-offdevice-auth-20261026.md)).
+The [publisher](scripts/publish-recovery-bundle.py) now seals a private
+payload-only directory and verifies its signature and contents before use;
+the [root/home trial](artifacts/btrfs-keyed-bundle-publication-20261027.md)
+reproduced both earlier signed bundles byte for byte from reflinked payloads.
 A [signed rescue UKI trial](artifacts/btrfs-signed-rescue-20261026.md) then
 unlocked the reflinked LUKS root, inspected it read-only, and received the
 authenticated stream on a separate Btrfs test disk. Its maintenance shell

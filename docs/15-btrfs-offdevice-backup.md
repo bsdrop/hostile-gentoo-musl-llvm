@@ -105,6 +105,35 @@ certificates and the matching LUKS2 header backup to the encrypted backup
 media. Store **private signing keys and unlock secrets separately**; never
 place them in the repository. Refresh the header backup after a keyslot change.
 
+## Publish a signed generation
+
+Prepare a new owner-only directory containing **only** the payloads named in
+its trusted profile. Each payload must be a regular file owned by the signer,
+mode 0600, with one hard link; the directory must be mode 0700. Keep the
+Ed25519 recovery private key outside both the repository and bundle. The
+public key and its pinned fingerprint must come from an independent trust
+record. For a new generation, review and publish a new exact-name profile
+before using it in recovery.
+
+```sh
+taskset -c 4,5 nice -n 10 python3 scripts/publish-recovery-bundle.py \
+  "$BUNDLE_DIR" --profile "$TRUSTED_PROFILE" \
+  --signing-key "$BACKUP_SIGN_KEY"
+```
+
+The [publisher](../scripts/publish-recovery-bundle.py) hashes every payload
+through a file descriptor, rejects extra files and links, writes private
+temporary manifest and signature files, verifies the signature against the
+pinned public key, and only then creates the final names. It syncs the
+directory and reruns the exact-directory verifier against every payload.
+An interrupted or failed publication is **not** a valid bundle: inspect any
+remaining `.part` file or incomplete final pair before retrying. The tool
+never overwrites a previously published manifest. The signing key cannot be
+inside the checkout or bundle. This check does not establish that the backup
+disk and signer are physically separate; review their actual devices.
+The [keyed root/home publication trial](../artifacts/btrfs-keyed-bundle-publication-20261027.md)
+reproduced both canonical signed bundles from reflinked payload files.
+
 ## Authenticate the recovery bundle
 
 The October 2026 trial bundle also has `SHA256SUMS.ed25519`, a detached
@@ -167,23 +196,9 @@ metadata it reads after authentication to the digest in the signed root
 manifest, so a changed metadata file cannot silently change the selected
 home generation.
 
-When refreshing a reviewed bundle, finish and sync the checksum manifest
-before signing it. Use a dedicated owner-only Ed25519 private key from
-outside both the repository and backup disk; publish its public PEM and
-fingerprint through the independent trust record first. The signing step is:
-
-```sh
-openssl pkeyutl -sign -rawin -inkey "$BACKUP_SIGN_KEY" \
-  -in "$BACKUP_DIR/SHA256SUMS" \
-  -out "$BACKUP_DIR/SHA256SUMS.ed25519.part"
-sync -f "$BACKUP_DIR/SHA256SUMS.ed25519.part"
-mv -T "$BACKUP_DIR/SHA256SUMS.ed25519.part" \
-  "$BACKUP_DIR/SHA256SUMS.ed25519"
-```
-
-The unsigned `.part` is never a valid recovery manifest. Re-run the full
-verifier after publication; changing even a comment in a listed document
-requires a fresh file digest and signature.
+Changing even a comment in a listed document requires a fresh file digest,
+signature, and generation. Publish it in a new directory; do not overwrite
+the authenticated bytes of an older backup.
 
 If only the backup disk survived, first check the bundle's public PEM against
 the fingerprint recorded elsewhere. With a trusted OpenSSL binary, verify

@@ -70,7 +70,8 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/verify-module-signatures.py", "scripts/verify-bzimage-config.py",
                 "scripts/verify-physical-kernel-config.py", "scripts/render-host-firewall.py",
                 "scripts/verify-firmware-set.py", "scripts/verify-firmware-license.py",
-                "scripts/verify-recovery-bundle.py", "scripts/verify-recovery-pair.py")
+                "scripts/verify-recovery-bundle.py", "scripts/verify-recovery-pair.py",
+                "scripts/publish-recovery-bundle.py")
 
 
 def contains_private_key(path: Path) -> bool:
