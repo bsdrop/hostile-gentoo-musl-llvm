@@ -1,0 +1,6 @@
+# Candidate for an inventoried Realtek 10ec:8168 controller using Linux r8169.
+# The current host reports r8169 in use; this is not a universal NIC profile.
+# Network comes up after LUKS unlock, so a signed module is acceptable here.
+CONFIG_ETHERNET=y
+CONFIG_NET_VENDOR_REALTEK=y
+CONFIG_R8169=m

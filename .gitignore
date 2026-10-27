@@ -43,3 +43,6 @@ qemu-run/
 
 # internal state dump (not for public repo)
 INTERNAL-STATE.md
+
+# Hackintosh (OSX-KVM) VM + downloaded macOS images -- never commit
+OSX-KVM/

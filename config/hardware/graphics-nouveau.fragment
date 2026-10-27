@@ -1,0 +1,4 @@
+# Open NVIDIA path for hardware supported by Nouveau/NVK; validate the card.
+CONFIG_DRM_NOUVEAU=m
+CONFIG_DRM_VIRTIO_GPU=n
+CONFIG_DRM_SIMPLEDRM=y

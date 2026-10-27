@@ -1,0 +1,4 @@
+# Current AMD host only. Keep AMD IOMMU; remove Intel VT-d driver code.
+# Do not apply to an Intel host or a portable multi-vendor kernel profile.
+CONFIG_AMD_IOMMU=y
+CONFIG_INTEL_IOMMU=n

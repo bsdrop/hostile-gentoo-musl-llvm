@@ -6,11 +6,14 @@ short exception entries.
 
 ## Result
 
-SELinux is enabled and **enforcing**: `sestatus` reports enabled, `targeted` policy, enforcing mode.
-The filesystem is labeled (`/sbin/init` → `init_exec_t`, `/` → `root_t`), processes are labeled
-(`ps -eZ` shows `init_t`, `kernel_t`), and root login is mapped to `sysadm_u:sysadm_r:sysadm_t`, a
-confined admin domain rather than `unconfined_t`. `__default__` maps to `unconfined_u`. There are no
-AVC denials at boot.
+The earlier completed image used enforcing `targeted` policy. The refreshed encrypted,
+own-key Secure Boot VM now runs **strict/Enforcing** with a confined desktop login;
+see [11-refresh-validation.md](11-refresh-validation.md) and
+[12-secureboot-luks.md](12-secureboot-luks.md). In the earlier image, the
+filesystem was labeled (`/sbin/init` → `init_exec_t`, `/` → `root_t`), processes were labeled
+(`ps -eZ` showed `init_t`, `kernel_t`), and root login was mapped to
+`sysadm_u:sysadm_r:sysadm_t`, a confined admin domain rather than `unconfined_t`.
+`__default__` mapped to `unconfined_u`. There were no AVC denials at boot.
 
 The system first ran in permissive mode so that denials were logged without locking out SSH while the
 labeling and policy settled, then moved to enforcing after the denials were resolved (see "Reaching
@@ -24,11 +27,11 @@ enforcing" below).
    `/etc/portage/profile/use.mask` to unmask it. Without this, boot-time policy loading is not
    possible.
 
-2. **libselinux does not compile on musl (E9).** `selinux_restorecon.c` uses the glibc-only `struct
-   stat64` and `lstat64()` (the Makefile sets `USE_LFS=y`). musl has no `*64` API because its `stat`
-   and `lstat` are already 64-bit, and clang treats the implicit declaration as an error. Fix: a
-   two-line `/etc/portage/patches` patch (`stat64`→`stat`, `lstat64`→`lstat`). libselinux is the base
-   of the stack; nothing SELinux builds without it. This is specific to musl, not to clang or LTO.
+2. **libselinux 3.10 did not compile on musl (E9).** `selinux_restorecon.c` used the glibc-only
+   `struct stat64` and `lstat64()` (the Makefile sets `USE_LFS=y`). musl's `stat` and `lstat` are
+   already 64-bit. The historical two-line patch is archived under `config/experiments/legacy-patches/`.
+   In the 2026-10-25 refresh, `libselinux-3.11-r1` already uses `stat` and `lstat`; the patch must
+   not be applied to this version.
 
 3. **`FEATURES=test` makes the userland uninstallable (E7/E8).** Global `test` enables the `test` USE
    flag on `selinux-python` and `setools`, which pull `pyqt6[testlib]` and a Python test tree
@@ -48,6 +51,25 @@ enforcing" below).
    `FEATURES=-test`; global `test` is unchanged. Packages rebuilt with `selinux`: openrc, coreutils,
    util-linux, pam, shadow, procps, findutils, openssh, sysvinit.
 
+The refreshed installer performs a second full `setfiles` pass after the Wayland packages, `@world`
+rebuild, and helper deployment. This covers files installed after the first SELinux relabel; the
+historical AVC record included udev rules left with Portage temporary labels.
+Later package merges can repeat this: the Btrfs tools trial installed two
+udev rules as `portage_tmp_t`, and udev was denied access. Relabel the files
+owned by the newly merged package with `restorecon` and run
+`scripts/verify-guest.sh --hardware-candidate` again. The global Portage
+[`post_pkg_postinst` hook](../config/etc-portage/bashrc) now applies the
+active policy's file contexts to the merged package's recorded files and
+directories when SELinux is loaded. The installer's chroot still uses its
+final `setfiles` pass; the live hook skips alternate Portage roots. Gentoo
+documents the [phase hook mechanism](https://wiki.gentoo.org/wiki/Handbook:PPC/Portage/Advanced).
+The guest verifier's udev rule check now detects `portage_tmp_t`; a
+deliberately mislabeled rule failed the check.
+The [post-merge trial](../artifacts/selinux-postmerge-hook-20261026.md)
+records both the direct label test and a real Portage remerge.
+Do not add an allow rule from `udev_t` to `portage_tmp_t` to hide an install
+labeling error.
+
 ## Boot-time loading
 
 With `openrc[selinux]`, `sysvinit[selinux]`, and the `selinux-openrc` policy module, the policy loads
@@ -57,7 +79,10 @@ side is in `kernel-base.fragment` (`SECURITY_SELINUX`, `AUDIT`, `CONFIG_LSM=...,
 
 ## Reaching enforcing
 
-Starting from permissive, the steps are (scripted in `config/selinux/setup-enforcing.sh`):
+Starting from permissive, the historical steps were:
+
+The installer enables `auditd` for the first permissive boot so its AVC records are available to
+review before this transition.
 
 1. Relabel the whole filesystem: `setfiles -F ... file_contexts /`.
 2. Relabel `/root` explicitly. This is the common blocker: `/root` is often left `default_t`, which
@@ -67,10 +92,236 @@ Starting from permissive, the steps are (scripted in `config/selinux/setup-enfor
 3. `setsebool -P ssh_sysadm_login on` before flipping to enforcing. This lets an SSH login reach the
    `sysadm_r` role and is the anti-lockout switch; without it, confining root would lock SSH out.
 4. `semanage login -a -s sysadm_u root` to map root to the confined `sysadm_u`/`sysadm_t`.
-5. Load `config/selinux/qa_local.te` for the residual service denials (a few `mount_t`,
-   `systemd_tmpfiles_t`, and `udev_t` accesses); it is generated with `audit2allow`.
-6. Enable auditd, set `SELINUX=enforcing`, reboot.
+5. Review AVC denials from this guest. `config/selinux/qa_local.te` records permissions granted in
+   the historical run; the helper does not load it by default because current policy and services
+   can differ. If every rule remains justified, pass `--load-reviewed-local-policy` to the helper.
+6. Confirm auditd is enabled and running, set `SELINUX=enforcing`, reboot. OpenRC service
+   control from a confined `sysadm_t` session invokes `run_init` and requires root
+   authentication; the helper checks the already running daemon instead of bypassing that gate.
 
-After this the system boots enforcing, `id -Z` shows `sysadm_u:sysadm_r:sysadm_t`, and
-`ausearch -m AVC -ts boot` reports no enforced (`permissive=0`) denials. The glibc image uses the same
-procedure with the `mcs` policy; it needed only the relabel and the boolean/login mapping, no module.
+In the historical run the system booted enforcing, `id -Z` showed
+`sysadm_u:sysadm_r:sysadm_t`, and `ausearch -m AVC -ts boot` reported no enforced
+(`permissive=0`) denials. The glibc image used the same procedure with the `mcs` policy; it needed
+only the relabel and the boolean/login mapping, no module. The current helper is now specific to
+the refreshed strict-policy guest; these older targeted/mcs results are historical evidence.
+The refreshed guest was subsequently verified independently.
+
+## Tighter policy for the refreshed guest
+
+The PAMD3 and later kernel profiles explicitly build
+`CONFIG_SECURITY_LANDLOCK=y` and
+`CONFIG_SECURITY_YAMA=y`, and requests `lsm=landlock,lockdown,yama,selinux`.
+The Linux kernel documents [Landlock as a stackable, opt-in sandbox](https://docs.kernel.org/userspace-api/landlock.html):
+the LSM must be built and enabled at boot, and applications must apply
+rulesets for its restrictions to take effect. The kernel's [Yama guide](https://docs.kernel.org/admin-guide/LSM/Yama.html)
+documents `kernel.yama.ptrace_scope=2` as limiting ptrace to processes with
+`CAP_SYS_PTRACE`; this can affect crash handlers and debugging workflows.
+Check the resolved Kconfig, `/sys/kernel/security/lsm`, the live Yama sysctl,
+and the application workflow separately. The PAMD2 physical-host experiment
+exposed a previous mismatch: command lines named both LSMs while their
+Kconfig switches were `n`. PAMD2 booted, but its live LSM list omitted both.
+PAMD3 then booted with both LSMs active and Yama mode 2. Build and run
+[`tests/landlock-smoke.c`](../tests/landlock-smoke.c) in the guest: it first
+opens `/etc/passwd`, then installs an empty Landlock file-read ruleset and
+requires the same open to fail with `EACCES`. PAMD3 passed this test. This
+proves opt-in enforcement
+in that process; it does not mean all applications use Landlock. The separate
+strict SELinux policy still controls system-wide access and private homes.
+
+```sh
+cc -O2 -Wall -Wextra -Werror -o /tmp/landlock-smoke tests/landlock-smoke.c
+/tmp/landlock-smoke
+```
+
+The historical result above used `targeted`. On the refreshed Gentoo tree, the installed `targeted`
+policy maps `__default__` to `unconfined_u`, while its installed `strict` policy maps ordinary logins
+to `user_u` and root to a role-bearing SELinux user. The refreshed installer now changes the targeted
+default to `user_u` even for the first permissive boot. It sets `UMASK 077`, `HOME_MODE 0700`, a PAM
+session umask of `0077` with `nousergroups`, mode `0711` on `/home` to prevent listing other home
+names, and mode `0700` on `/home/desktop`. The fresh disk boot showed that Gentoo's
+`/usr/lib/tmpfiles.d/home.conf` otherwise resets `/home` to `0755` during OpenRC startup;
+`config/tmpfiles-home.conf` overrides that boot rule while preserving its `/srv` rule.
+This protects files
+even if SELinux does not load. The setup helper maps root to `sysadm_u` before enforcing.
+The installer reconciles pambase's protected `system-login` update after the full
+world rebuild. Its active PAM stack must include `pam_selinux.so close` and
+`pam_selinux.so multiple open`; otherwise an apparently installed strict policy
+does not give a correct login domain transition. The reconciliation helper keeps
+a private backup of the prior stack, retains `pam_xdg`, and reapplies the private
+session umask. Both strict-transition helpers refuse an active stack without
+those SELinux hooks or with a pending `system-login` update. Both transition
+helpers also require valid SSH configuration and `UsePAM yes`, so SSH sessions
+execute the SELinux hooks. The final guest verifier checks the active state.
+
+After a successful targeted/permissive disk boot, run `stage-strict.sh` from `/root/selinux-setup/`.
+Take a powered-off qcow2 snapshot of that bootable state first, then start the guest again.
+It relabels with the installed strict policy, selects `SELINUXTYPE=strict`, and deliberately leaves
+enforcement permissive. Reboot, confirm `sestatus` reports strict, inspect AVCs and both root and
+desktop sessions, then use `setup-enforcing.sh` and reboot again. The helper refuses to enforce if the
+loaded policy is not strict, the configured policy disagrees, ordinary logins map outside `user_u`,
+or the PipeWire, seatd, xserver, and Wayland modules are missing. Do not copy the historical `qa_local.te` into strict
+without checking every rule against current denials.
+
+`strict` does **not** by itself create a separate SELinux type for every person's home: the installed
+policy grants `user_t` normal operations on `user_home_t`. Private Unix ownership and mode `0700`
+remain necessary. For multiple mutually distrustful users that must be isolated even when DAC is
+loosened, use a tested MCS/MLS category design or separate per-user policy types; that is a separate
+policy architecture and is not claimed by this single-user VM. Red Hat's
+[MCS category guide](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/using-multi-category-security-mcs-for-data-confidentiality)
+illustrates that distinct user and file categories must be assigned together; merely selecting
+the `strict` store does not assign them. Use `semanage login -l`, `matchpathcon`,
+`ls -Zd /home/*`, `sesearch`, and `ausearch -m AVC` to check the actual mapping, label, allow rules,
+and denials. Service modules and narrow file-context rules should be packaged with the relevant
+service; fix labels and configuration before writing local type-enforcement rules. Gentoo's current
+`selinux-policy-2.eclass` builds `sec-policy/selinux-*` modules for `targeted`, `strict`, `mcs`, and
+`mls` stores by default. The strict transition helper checks that the PipeWire, seatd, Wayland,
+and xserver policy modules reached the strict store before relabeling. The
+[Red Hat SELinux user guide](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/managing-confined-and-unconfined-users)
+documents confined-user mapping, and its
+[non-standard directory guide](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/configuring-selinux-for-applications-and-services-with-non-standard-configurations)
+describes label-specific access instead of a broad home-directory allow.
+
+### Current home boundary audit
+
+On the strict/Enforcing guest, `/home` was root-owned `0711` with `home_root_t`;
+`/home/desktop` was desktop-owned `0700` with `user_home_dir_t`; and its `.ssh`
+directory was `0700` with `ssh_home_t`. `matchpathcon -V` accepted all three.
+The ordinary login mapping was `user_u`, root was `sysadm_u`, and an SSH login
+as desktop actually reached `user_u:user_r:user_t`. That session read its own
+home but could not read root's SSH key. The `httpd_enable_homedirs` and
+`httpd_read_user_content` booleans were off, and policy search found no
+`sshd_t` read rule for `user_home_t`. The separate
+[`verify-home-boundary.sh`](../scripts/verify-home-boundary.sh) is installed
+with the encrypted image and called by its final verifier so a later mode,
+label, login mapping, boolean, or policy regression fails the check.
+
+This is a **single-user** boundary, not a claim that strict policy hides every
+home file from every privileged process. In this guest's installed reference
+policy, `portage_t` inherits broad `file_type` read and directory-search
+allow rules and has `dac_override`/`dac_read_search` capability allows. Its
+privileged package-management path can therefore reach private home content.
+A future
+multiuser system needs a tested category or per-user type design, and
+protection against privileged package-management code needs a separate trust
+boundary. The checker does not claim either property.
+The newer Btrfs installation layout separates `@home` from root snapshots;
+the [trial](../artifacts/btrfs-home-subvolume-20261026.md) checked its labels,
+desktop login, reboot mount and missing-mount rejection under this policy.
+The running Portage domain still has its broad read rules while `@home` is
+mounted, so this layout does not change that live-process trust boundary.
+
+For routine package operations on the original shared-key Btrfs system, use the
+installed root-only `/usr/local/sbin/gentooshit-emerge` instead of calling
+`emerge` directly. It starts a private mount and PID namespace, overmounts
+`/home` with an empty 1 MiB tmpfs, mounts a fresh `/proc`, and checks that
+the old home is absent both at `/home` and through `/proc/1/root/home` before
+running Portage. It also rejects an already mounted Btrfs top level or
+second `@home` alias. A plain mount namespace proved insufficient: the live
+guest could still read the original home through `/proc/1/root/home`.
+The [isolation trial](../artifacts/portage-home-namespace-20261026.md)
+records the actual Portage preview and binary merge.
+
+This reduces accidental and ordinary package-build exposure. It is **not**
+a sandbox for a malicious privileged ebuild: the installed `portage_t` has
+`sys_admin`, DAC bypass and broad file rules, and its process can attempt to
+mount the already-unlocked Btrfs device again. The installed checker verifies
+the launcher, mount layout, login mapping and SSH read rule, but does not claim
+to block a compromised root or Portage process from home data.
+
+The [separate-key VM trial](../artifacts/btrfs-separate-keyed-home-20261026.md)
+closes that particular device-reopen path during package work: root and home
+have different LUKS2 keys, `/home` is not auto-mounted, and its version of
+`gentooshit-emerge` requires the home mapper closed and the transient key
+absent. The corresponding [`verify-keyed-home.sh`](../scripts/verify-keyed-home.sh)
+checks the locked and unlocked states. An enforcing-mode trial found that
+cryptsetup's `lvm_t` could not read an SSH-created key file labeled
+`httpd_runtime_t`; the controller now verifies a mode-0600 key on `/run`
+tmpfs and relabels it `lvm_tmpfs_t` for the short unlock operation. The
+protected root can still bypass the launcher, and home is accessible to
+privileged code while deliberately unlocked. This is a VM result; a physical
+host needs its own policy, key custody, hardware and recovery tests.
+
+### Reviewing a denial without broadening `/home`
+
+Capture the AVC, including its source domain, target type, object class, and denied permission;
+also record the program's real UID and the path's Unix owner/mode. SELinux cannot grant access
+that Unix DAC already denies. On the booted strict/permissive guest, inspect one case at a time:
+
+```sh
+ausearch -m AVC,USER_AVC -ts boot -i
+semanage login -l
+ps -eZ
+ls -Zd /home /home/desktop /path/to/denied/object
+matchpathcon -V /path/to/denied/object
+restorecon -nRv /path/to/denied/object
+sesearch -A -s SOURCE_DOMAIN -t TARGET_TYPE -c OBJECT_CLASS -p PERMISSION
+semodule -s strict -l
+```
+
+If the actual label differs from the policy's expected label, fix the file-context mapping and
+relabel the affected path; if a service uses a nonstandard directory, define a narrow persistent
+mapping with `semanage fcontext` and review its pattern before `restorecon`. Check the service's
+existing policy module, interfaces, and relevant booleans next. Only if a required operation still
+lacks an allow rule should a small reviewed module be written, with the exact domain, target,
+class, and permissions. Do not turn an `audit2allow` dump into blanket access to
+`user_home_t`, and do not mark a domain permissive as a lasting fix. This order follows
+[Red Hat's current AVC troubleshooting guide](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/troubleshooting-problems-related-to-selinux)
+and the [upstream Reference Policy module guide](https://github.com/SELinuxProject/refpolicy/blob/main/doc/GETTING_STARTED.md).
+In the refreshed VM, `ausearch` unexpectedly returned no matches while direct
+inspection of the root-only `/var/log/audit/audit.log` showed AVCs. Check that
+raw log when `ausearch` returns an implausible zero. The strict/enforcing boot
+revealed a missing XDG runtime-directory label and narrow PipeWire/WirePlumber
+policy gaps; `config/tmpfiles-user-runtime.conf.in` and
+`config/selinux/desktop_runtime.te` contain the reviewed fixes. The runtime
+rule, service, confined Sway session and HDA sink passed after a fresh
+strict/enforcing reboot. Further applications and hardware still need their
+own label and denial review.
+
+An enforcing Portage update also found that `portage_t` lacked procfs mount
+and local resolver bind permissions. The small reviewed
+`config/selinux/portage_sandbox.te` grants those operations to Portage's
+domain while keeping its build and network sandboxes enabled; an AsciiDoc
+package then fetched, built and merged. The helper installs the reviewed
+runtime/build modules before switching a fresh guest to enforcing mode.
+
+An encrypted Btrfs A/B update later found that dracut could return success
+without essential initramfs device nodes when strict SELinux denied creation
+in a generic temporary directory. The
+[reviewed dracut policy](../config/selinux/dracut_build.te) defines a dedicated
+type for the root-only `/var/tmp/gentooshit-dracut` workspace and grants the
+confined admin and `kmod_t` only the operations needed there. The
+[installer](../config/selinux/install-dracut-build.sh) adds it to an already
+enforcing root; initial `setup-enforcing.sh` installs it too. The
+[export helper](../scripts/export-running-btrfs-uki.sh) verifies the label,
+device nodes, crypt/Btrfs/SELinux hooks and private-material exclusions
+before exporting UKI inputs. See the [boot record](../artifacts/btrfs-versioned-root-20261026.md).
+
+The bring-up kernel deliberately has `CONFIG_SECURITY_SELINUX_BOOTPARAM=y` and
+`CONFIG_SECURITY_SELINUX_DEVELOP=y` so permissive boots and rescue are possible. The installed 7.3.0
+Kconfig says the former permits `selinux=0`, while the latter starts permissive unless
+`enforcing=1` is supplied and permits a runtime enforcing/permissive toggle. After the strict policy
+has booted **enforcing** and passed the guest verifier, take another powered-off snapshot, merge
+`config/kernel-enforcing.fragment` into the kernel config, rebuild/install, regenerate GRUB, and
+reboot into the `-strict` kernel. That fragment disables both options and gives the kernel a distinct
+release suffix. Inside the installed guest:
+
+```sh
+cd /usr/src/linux
+./scripts/kconfig/merge_config.sh -m .config /root/kernel-enforcing.fragment
+make LLVM=1 olddefconfig
+grep -Fx '# CONFIG_SECURITY_SELINUX_BOOTPARAM is not set' .config
+grep -Fx '# CONFIG_SECURITY_SELINUX_DEVELOP is not set' .config
+make LLVM=1 -j2
+make LLVM=1 modules_install install
+grub-mkconfig -o /boot/grub/grub.cfg
+grep -F "vmlinuz-$(make -s kernelrelease)" /boot/grub/grub.cfg
+```
+
+Confirm GRUB will select the strict entry before rebooting. Run
+`/root/verify-hostile.sh --final-kernel` after the reboot. This final stage has
+not yet been validated on the refreshed image; it must not be described as complete until the boot
+and checks pass. The earlier permissive-capable kernel remains a selectable GRUB entry until it is
+removed after that verification; leaving it available is a console-access bypass of the final
+hardening. Recovery from a failed final kernel uses the powered-off snapshot. This VM does not use
+Secure Boot, so it does not claim protection against a host operator who can replace its disk or
+firmware.

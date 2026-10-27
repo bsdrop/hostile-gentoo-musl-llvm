@@ -1,0 +1,15 @@
+# LUKS2 root for the separately encrypted Secure Boot VM.
+# Build the storage and crypto path into the kernel so the initramfs has no
+# circular dependency on an unsigned module before the root is decrypted.
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_CRYPT=y
+CONFIG_CRYPTO_AES=y
+CONFIG_CRYPTO_XTS=y
+CONFIG_CRYPTO_SHA256=y
+# The encrypted swapfile is for paging, not a hibernation/resume channel.
+CONFIG_HIBERNATION=n
+# Every loadable module is signed by the kernel build key and verified at load.
+CONFIG_MODULE_SIG=y
+CONFIG_MODULE_SIG_ALL=y
+CONFIG_MODULE_SIG_FORCE=y
+CONFIG_MODULE_SIG_SHA256=y

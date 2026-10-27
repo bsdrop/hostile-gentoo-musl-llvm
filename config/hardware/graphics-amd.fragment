@@ -1,0 +1,4 @@
+# AMD GCN/RDNA graphics. Check the specific ASIC and linux-firmware contents.
+CONFIG_DRM_AMDGPU=m
+CONFIG_DRM_VIRTIO_GPU=n
+CONFIG_DRM_SIMPLEDRM=y

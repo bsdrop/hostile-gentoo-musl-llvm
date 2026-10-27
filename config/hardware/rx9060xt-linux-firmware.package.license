@@ -1,0 +1,7 @@
+# Opt-in for the reviewed AMD GPU firmware root only. Inspect the package's
+# WHENCE and LICENSES files before copying this into /etc/portage/package.license/.
+# In the 20261019 distfile all 14 selected RX 9060 XT paths map to
+# LICENSE.amdgpu: binary-only redistribution with a reverse-engineering ban.
+# Recheck each new version. This does not make GPU firmware open source or
+# accept a license for any unrelated package.
+sys-kernel/linux-firmware linux-fw-redistributable

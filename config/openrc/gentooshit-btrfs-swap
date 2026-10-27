@@ -1,0 +1,48 @@
+#!/sbin/openrc-run
+# Activate the swapfile only after its isolated Btrfs subvolume is mounted.
+description="Activate encrypted Btrfs swap after local filesystems"
+swap_mount=/var/lib/gentooshit-swap
+swap_file=$swap_mount/swapfile
+
+depend() {
+    need localmount
+}
+
+reviewed_swap() {
+    local source device
+    mountpoint -q "$swap_mount" || return 1
+    [ "$(findmnt -no FSTYPE "$swap_mount")" = btrfs ] || return 1
+    [ "$(findmnt -no FSROOT "$swap_mount")" = /@swap ] || return 1
+    source=$(findmnt -no SOURCE "$swap_mount") || return 1
+    device=${source%%\[*}
+    [ "$(readlink -f "$device")" = "$(readlink -f /dev/mapper/cryptroot)" ] || return 1
+    [ -f "$swap_file" ] && [ ! -L "$swap_file" ] || return 1
+    [ "$(stat -c '%u:%a' "$swap_file")" = 0:600 ] || return 1
+    if [ "$(getenforce)" != Disabled ]; then
+        matchpathcon -V "$swap_mount" "$swap_file" >/dev/null || return 1
+    fi
+}
+
+start() {
+    ebegin "Activating encrypted Btrfs swap"
+    if ! reviewed_swap; then
+        eend 1 "Swap subvolume, file permissions, or SELinux labels differ from the reviewed layout"
+        return 1
+    fi
+    if swapon --noheadings --show=NAME | grep -Fxq "$swap_file"; then
+        eend 0
+        return 0
+    fi
+    swapon "$swap_file"
+    eend $?
+}
+
+stop() {
+    ebegin "Deactivating encrypted Btrfs swap"
+    if ! swapon --noheadings --show=NAME | grep -Fxq "$swap_file"; then
+        eend 0
+        return 0
+    fi
+    swapoff "$swap_file"
+    eend $?
+}

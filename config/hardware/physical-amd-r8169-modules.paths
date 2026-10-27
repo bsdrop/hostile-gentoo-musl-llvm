@@ -1,0 +1,16 @@
+# Installed .ko paths relative to /lib/modules/KERNEL_RELEASE/kernel.
+# Gentoo 7.3 AMD/R8169 profile: 12 Kconfig =m symbols yield 13 files;
+# amdxcp.ko is emitted with AMDGPU despite having no separate =m symbol.
+drivers/gpu/drm/display/drm_display_helper.ko
+drivers/gpu/drm/drm_panel_backlight_quirks.ko
+drivers/gpu/drm/drm_exec.ko
+drivers/gpu/drm/drm_buddy.ko
+drivers/gpu/drm/drm_suballoc_helper.ko
+drivers/gpu/drm/drm_ttm_helper.ko
+drivers/gpu/drm/ttm/ttm.ko
+drivers/gpu/drm/scheduler/gpu-sched.ko
+drivers/gpu/drm/amd/amdgpu/amdgpu.ko
+drivers/gpu/drm/amd/amdxcp/amdxcp.ko
+drivers/net/ethernet/realtek/r8169.ko
+drivers/i2c/algos/i2c-algo-bit.ko
+drivers/media/cec/core/cec.ko

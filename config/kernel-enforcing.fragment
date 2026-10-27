@@ -1,0 +1,7 @@
+# Final kernel stage, only after strict/enforcing has booted and passed checks.
+# Disable both boot-time SELinux disablement and the permissive toggle.
+CONFIG_SECURITY_SELINUX=y
+CONFIG_SECURITY_SELINUX_BOOTPARAM=n
+CONFIG_SECURITY_SELINUX_DEVELOP=n
+CONFIG_LOCALVERSION="-strict"
+CONFIG_LOCALVERSION_AUTO=n

@@ -1,0 +1,5 @@
+# Only for a glibc image with separately built AND signed NVIDIA modules.
+# On hybrid laptops also merge the Intel or AMD fragment before this one.
+CONFIG_DRM_NOUVEAU=n
+CONFIG_DRM_VIRTIO_GPU=n
+CONFIG_DRM_SIMPLEDRM=y

@@ -1,0 +1,5 @@
+# Intel i915 generations. Select after matching the exact PCI ID and firmware.
+CONFIG_DRM_I915=m
+CONFIG_DRM_XE=n
+CONFIG_DRM_VIRTIO_GPU=n
+CONFIG_DRM_SIMPLEDRM=y

@@ -1,56 +1,103 @@
 #!/usr/bin/env python3
-"""Persistent serial-console driver for the Gentoo guest.
+"""Bridge the QEMU serial socket to a log and an input FIFO.
 
-Holds the single connection to QEMU's serial unix socket, appends all
-guest output to serial.log, and forwards anything written to the FIFO
-(vmctl.cmd) to the guest. Run in background:
-
-    python3 vmctl.py &
-
-Send a line to the guest:
-    printf 'whoami\n' > qemu-run/vmctl.cmd
-Send a raw control char (e.g. Ctrl-C = \x03) via the same FIFO.
-Read output with: tail -n 40 qemu-run/serial.log
+Run alongside scripts/launch-vm.sh, then write commands to
+qemu-run/vmctl.cmd and read qemu-run/serial.log. Set GENTOO_RUNTIME_DIR
+when using a separate VM runtime directory.
 """
-import os, socket, threading, sys, time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SOCK = os.path.join(HERE, "serial.sock")
-LOG = os.path.join(HERE, "serial.log")
-FIFO = os.path.join(HERE, "vmctl.cmd")
+import os
+import selectors
+import socket
+import stat
+import sys
+import time
+from pathlib import Path
 
-def main():
-    # wait for the serial socket to exist
+
+REPO = Path(__file__).resolve().parent.parent
+RUNTIME = Path(os.environ.get("GENTOO_RUNTIME_DIR", REPO / "qemu-run"))
+SOCK = RUNTIME / "serial.sock"
+LOG = RUNTIME / "serial.log"
+FIFO = RUNTIME / "vmctl.cmd"
+
+
+def main() -> int:
+    if len(sys.argv) != 1:
+        if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        print("Usage: vmctl.py (set GENTOO_RUNTIME_DIR for a non-default VM)", file=sys.stderr)
+        return 2
+    os.umask(0o077)
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    if RUNTIME.stat().st_uid != os.geteuid():
+        print(f"Runtime directory is not owned by this user: {RUNTIME}", file=sys.stderr)
+        return 1
+    RUNTIME.chmod(0o700)
+    serial = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     for _ in range(120):
-        if os.path.exists(SOCK):
+        try:
+            serial.connect(str(SOCK))
             break
-        time.sleep(0.5)
+        except (FileNotFoundError, ConnectionRefusedError):
+            time.sleep(0.5)
     else:
-        print("serial.sock never appeared", file=sys.stderr); sys.exit(1)
+        print(f"Could not connect to {SOCK}", file=sys.stderr)
+        serial.close()
+        return 1
 
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(SOCK)
+    # An existing FIFO may belong to another bridge. Never steal it.
+    try:
+        os.mkfifo(FIFO, 0o600)
+    except FileExistsError:
+        print(f"FIFO already exists: {FIFO}", file=sys.stderr)
+        serial.close()
+        return 1
 
-    if os.path.exists(FIFO):
-        os.remove(FIFO)
-    os.mkfifo(FIFO)
+    fifo_fd = -1
+    log_fd = -1
+    try:
+        # O_RDWR keeps the read end alive when a writer closes its descriptor.
+        fifo_fd = os.open(FIFO, os.O_RDWR | os.O_NONBLOCK)
+        serial.setblocking(False)
+        # The log may contain credentials echoed by a guest. Never follow an
+        # old symlink, and repair an existing file's permissions before writing.
+        log_fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        metadata = os.fstat(log_fd)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.geteuid():
+            raise ValueError(f"Serial log must be a regular file owned by this user: {LOG}")
+        os.fchmod(log_fd, 0o600)
+        with os.fdopen(log_fd, "ab", buffering=0) as log, selectors.DefaultSelector() as selector:
+            log_fd = -1
+            selector.register(serial, selectors.EVENT_READ)
+            selector.register(fifo_fd, selectors.EVENT_READ)
+            while True:
+                for key, _ in selector.select():
+                    if key.fileobj == serial:
+                        data = serial.recv(4096)
+                        if not data:
+                            log.write(b"\n[vmctl] serial closed\n")
+                            return 0
+                        log.write(data)
+                    else:
+                        data = os.read(fifo_fd, 4096)
+                        if data:
+                            serial.sendall(data)
+    finally:
+        if log_fd >= 0:
+            os.close(log_fd)
+        if fifo_fd >= 0:
+            os.close(fifo_fd)
+        serial.close()
+        FIFO.unlink(missing_ok=True)
 
-    logf = open(LOG, "ab", buffering=0)
-
-    def reader():
-        while True:
-            data = s.recv(4096)
-            if not data:
-                logf.write(b"\n[vmctl] serial closed\n"); return
-            logf.write(data)
-    threading.Thread(target=reader, daemon=True).start()
-
-    # forward FIFO -> serial, line by line, reopening the fifo after each EOF
-    while True:
-        with open(FIFO, "rb") as f:
-            data = f.read()
-        if data:
-            s.sendall(data)
 
 if __name__ == "__main__":
-    main()
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, ValueError) as error:
+        print(f"Serial bridge failed: {error}", file=sys.stderr)
+        sys.exit(1)

@@ -14,7 +14,12 @@ reach a clean ThinLTO base, snapshot it, then switch to full LTO.
 The LTO level is in `COMMON_FLAGS`, a CFLAG, not in USE. Portage tracks USE changes for `--newuse` and
 `-uDN`, but not CFLAG changes, so switching `-flto=thin` to `-flto` triggers no rebuilds through
 `-uDN`. The only way to re-apply it across the system is an emptytree rebuild, `emerge -e @world`,
-which recompiles everything including the toolchain. Here that is 441 packages.
+which recompiles everything including the toolchain. The historical run had 441 packages;
+the refreshed 2026-10-25 dependency plan has 471.
+The global flag requests full LTO, but individual ebuilds can remove it deliberately.
+For example, the current `dev-libs/openssl-3.6.5` ebuild calls `filter-lto`, and its
+actual Clang compile lines omit `-flto`. Describe this as a full-LTO-configured
+emptytree rebuild, not proof that every installed ELF used LTO.
 
 ## How it is run
 

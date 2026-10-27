@@ -14,10 +14,12 @@ the README.
   musl does not provide; its `stat` and `lstat` are already 64-bit. clang treats the implicit
   declaration as an error.
 - This is specific to musl, not the toolchain: it would also fail under GCC.
-- Fix: use `stat`/`lstat` on musl, or guard the `*64` names with `__GLIBC__`. Patch in
-  `config/etc-portage/patches/sys-libs/libselinux/0001-musl-no-stat64.patch`.
-- Impact: blocks the entire SELinux userland on musl until patched. This is the most significant
-  finding.
+- Historical fix: use `stat`/`lstat` on musl, or guard the `*64` names with `__GLIBC__`.
+  The 3.10 patch is archived at
+  `config/experiments/legacy-patches/sys-libs/libselinux/0001-musl-no-stat64.patch`.
+- Current status (2026-10-25): `libselinux-3.11-r1` already uses `struct stat` and `lstat` in
+  `selinux_restorecon.c`. Applying the old patch now fails during `src_prepare`, so it is excluded
+  from the active Portage config. The original failure remains a historical finding.
 
 ## F2 — `FEATURES=test` reintroduces X11 on a no-X11 target
 
@@ -28,6 +30,10 @@ the README.
 - Cause: global `FEATURES=test` enables the `test` USE flag on GUI and D-Bus libraries, whose test
   dependencies require X. `FEATURES=test` is therefore incompatible with a Wayland-only, no-X11
   musl/llvm desktop target. Mitigated by command-scoped `FEATURES=-test` on bulk rebuilds.
+- In the 2026-10-25 refresh, even the boot-tooling merge reached
+  `libxkbcommon[test]` → `xkeyboard-config[test]` → `setxkbmap` → `xorg-server[xvfb]`.
+  A command-scoped `FEATURES=-test` produced a plan with no xorg-server; see
+  [11-refresh-validation.md](11-refresh-validation.md).
 
 ## F3 — enabling SELinux-aware coreutils breaks the build sandbox
 
@@ -144,12 +150,14 @@ The E16 hardening LDFLAGS added `--icf=safe`. GCC's libgcc links with GNU ld, no
 rejects the flag, so gcc-16 fails and the dependents cascade. lld-only flags in global LDFLAGS break
 any GNU-ld build. Removed.
 
-## F12 — full-LTO KCFI hardened kernel: builds and boots
+## F12 — Clang ThinLTO/KCFI hardened kernel: builds and boots
 
 A clang-built kernel with KCFI (`CONFIG_CFI`, renamed from `CONFIG_CFI_CLANG` in kernel 7.1),
-`LTO_CLANG`, `lockdown=confidentiality`, and all CPU side-channel mitigations boots and runs (dmesg:
+`LTO_CLANG_THIN`, `lockdown=confidentiality`, and all CPU side-channel mitigations boots and runs (dmesg:
 `CFI: Using rehashed retpoline kCFI`). The gcc-plugin STACKLEAK and RANDSTRUCT features are not
 available under clang; KCFI and LTO are used instead.
+The saved [kernel build log](../artifacts/checkpoints/kernel-hardened-build.log) explicitly selects
+`CONFIG_LTO_CLANG_THIN=y`; full `-flto` below refers to the userland rebuild, not this kernel.
 
 ## F13 — hardening is not a complete security story: mitigation is not patch management
 
@@ -227,6 +235,21 @@ several non-obvious requirements:
   `media-libs/libjxl[gdk-pixbuf]` for the gdk-pixbuf path). The package.use for this is in
   [glibc-code.md](glibc-code.md).
 
+## F16 — Wayland SELinux module can merge without loading
+
+In the 2026-10-25 refreshed VM, `sec-policy/selinux-wayland-2.20260922_p1` built and merged, but
+`semodule -s targeted -l` and `semodule -s strict -l` did not list `wayland`. The package's
+post-install log recorded `Failed to resolve typeattributeset` at CIL line 36 in every policy
+store. Converting the installed `wayland.pp` to CIL identified the missing requirement as
+`user_fonts_t`; Gentoo refpolicy defines that type in the `xserver` policy module. The
+`selinux-wayland` ebuild depends on the base policy but does not declare `selinux-xserver`.
+
+The repository installer now merges `sec-policy/selinux-xserver` before
+`sec-policy/selinux-wayland` and checks that both modules appear in targeted and strict stores.
+`selinux-xserver` is policy content, not an Xorg server binary. The running refreshed VM still
+needs the module installed and the policy reload tested after its `@world` rebuild; the fix is
+not yet a verified enforcing boot.
+
 ## Status
 
 Both images snapshot before each stage so a failed stage is recoverable.
@@ -235,7 +258,7 @@ musl image (complete):
 
 - Full-LTO `@world` and the extra-hardening pass both build and boot (F7).
 - Hyprland and sway build and run.
-- Wayland, PipeWire, and seatd installed with no X11 and no PulseAudio.
+- Wayland, PipeWire, and seatd installed with no X server and no PulseAudio daemon.
 - SELinux is enforcing with `root` mapped to `sysadm_t`.
 - The KCFI/LTO clang kernel builds and boots (F12).
 - GNOME and KDE are blocked by the logind requirement (F9); not pursued on musl.

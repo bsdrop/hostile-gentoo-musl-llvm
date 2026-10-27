@@ -1,6 +1,8 @@
 # 10 · Final report — musl image
 
-The final state of the musl/LLVM image. Verified state is captured in `artifacts/final/`. Related
+The final state of the original June 2026 musl/LLVM image. Verified state is captured in
+`artifacts/final/`. This report describes that completed image; the newer-tree rebuild is tracked in
+[11-refresh-validation.md](11-refresh-validation.md). Related
 detail: [02-configuration.md](02-configuration.md), [04-selinux.md](04-selinux.md),
 [07-exceptions.md](07-exceptions.md), [08-findings.md](08-findings.md).
 
@@ -8,7 +10,7 @@ Result: a bootable, reproducible Gentoo musl/LLVM image that meets every require
 limits are recorded as findings.
 
 1. **Stage3:** `stage3-amd64-musl-llvm-openrc-20260614T170130Z.tar.xz` (sha256 `b8a97df7…def84bd`,
-   recorded in `artifacts/commands.log`).
+   full value in [`config/inputs.sha256`](../config/inputs.sha256)).
 2. **Profile:** `default/linux/amd64/23.0/musl/llvm`, kept; no musl/llvm/hardened/selinux composite
    exists, so hardening and SELinux are layered (E2).
 3. **USE:** `clang lto pie selinux hardened btrfs -elogind dbus nls opengl qml wayland pipewire alsa
@@ -54,7 +56,8 @@ limits are recorded as findings.
     - systemd-tmpfiles-setup: non-fatal boot warning under enforcing; services unaffected.
     - net-tools (E17) and elogind (E14): fixed and substituted (seatd), respectively.
 14. **Reproduce:** `scripts/install.sh`, [09-reproduce.md](09-reproduce.md), and `config/` (make.conf,
-    kernel fragments, `etc-portage/` overrides including patches), with `artifacts/commands.log`.
+    kernel fragments, `etc-portage/` overrides), with `artifacts/commands.log`. Historical patches
+    are archived under `config/experiments/legacy-patches/` and excluded from fresh installs.
 15. **Boots after reboot:** yes, verified across reboots (live to disk, full-LTO, hardened kernel, KCFI
     kernel, enforcing). UEFI (OVMF) → GRUB → `vmlinuz-7.1.1-gentoo` → OpenRC.
 16. **SSH after reboot:** yes, sshd auto-starts under OpenRC, reachable on `127.0.0.1:2224`, and works

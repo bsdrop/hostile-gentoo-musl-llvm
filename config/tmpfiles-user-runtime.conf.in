@@ -1,0 +1,6 @@
+# Pre-create the confined desktop's runtime root before pam_xdg opens a session.
+# The UID is filled from the actual desktop account by scripts/install.sh.
+d /run/user 0755 root root -
+d /run/user/@DESKTOP_UID@ 0700 desktop desktop -
+z /run/user 0755 root root -
+z /run/user/@DESKTOP_UID@ 0700 desktop desktop -

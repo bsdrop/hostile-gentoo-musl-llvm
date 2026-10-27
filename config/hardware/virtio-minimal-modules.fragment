@@ -1,0 +1,48 @@
+# Disposable QEMU virtio guest profile only. All boot-critical disk, crypto,
+# input, RNG, graphics, and sound drivers are already built into the VM kernel.
+# Do not merge on physical hardware without a device and firewall inventory.
+CONFIG_X86_PKG_TEMP_THERMAL=n
+CONFIG_NET_IP_TUNNEL=n
+CONFIG_INET_TUNNEL=n
+CONFIG_IPV6_SIT=n
+# The VM firewall uses nftables inet plus connection state. It does not use
+# reject actions, old iptables/xtables, or application conntrack helpers.
+CONFIG_NFT_REJECT=n
+CONFIG_NFT_REJECT_INET=n
+CONFIG_NFT_REJECT_IPV4=n
+CONFIG_NFT_REJECT_IPV6=n
+CONFIG_NF_REJECT_IPV4=n
+CONFIG_NF_REJECT_IPV6=n
+CONFIG_NETFILTER_XTABLES=n
+CONFIG_IP_NF_IPTABLES=n
+CONFIG_IP6_NF_IPTABLES=n
+CONFIG_NF_CONNTRACK_FTP=n
+CONFIG_NF_CONNTRACK_IRC=n
+CONFIG_NF_CONNTRACK_SIP=n
+CONFIG_NF_LOG_SYSLOG=n
+CONFIG_NF_LOG_ARP=n
+CONFIG_NF_LOG_IPV4=n
+CONFIG_NF_LOG_IPV6=n
+CONFIG_NETFILTER_XT_TARGET_LOG=n
+CONFIG_NETFILTER_XT_TARGET_MASQUERADE=n
+CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=n
+CONFIG_NETFILTER_XT_MARK=n
+# A QEMU virtio NIC has no Wi-Fi radio. The installed guest does not mount
+# NFS or 9p filesystems; live-ISO hostshare support is a separate kernel.
+CONFIG_WIRELESS=n
+CONFIG_CFG80211=n
+CONFIG_MAC80211=n
+CONFIG_WLAN=n
+CONFIG_RFKILL=n
+CONFIG_NFS_FS=n
+CONFIG_9P_FS=n
+CONFIG_NET_9P=n
+# The installed image boots from virtio-blk, uses virtio-net and virtio
+# keyboard/tablet, and has no passed-through physical controller. These
+# device classes belong in reviewed physical hardware profiles instead.
+CONFIG_ETHERNET=n
+CONFIG_ATA=n
+CONFIG_SCSI=n
+CONFIG_SCSI_VIRTIO=n
+CONFIG_USB_SUPPORT=n
+CONFIG_USB=n

@@ -1,0 +1,16 @@
+# Current host 1002:7590 / RX 9060 XT only. Derived from the AMD IP block
+# versions and checked against PAMD4 amdgpu.ko's modinfo firmware declarations.
+amdgpu/dcn_4_0_1_dmcub.bin
+amdgpu/gc_12_0_0_imu.bin
+amdgpu/gc_12_0_0_me.bin
+amdgpu/gc_12_0_0_mec.bin
+amdgpu/gc_12_0_0_mes.bin
+amdgpu/gc_12_0_0_mes1.bin
+amdgpu/gc_12_0_0_pfp.bin
+amdgpu/gc_12_0_0_rlc.bin
+amdgpu/gc_12_0_0_toc.bin
+amdgpu/gc_12_0_0_uni_mes.bin
+amdgpu/psp_14_0_2_sos.bin
+amdgpu/psp_14_0_2_ta.bin
+amdgpu/sdma_7_0_0.bin
+amdgpu/vcn_5_0_0.bin

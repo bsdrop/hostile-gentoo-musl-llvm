@@ -1,0 +1,22 @@
+name: Repository checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check scripts, links, and base configuration
+        run: python3 scripts/check-repo.py
+      - name: Check host kernel export binding
+        run: python3 -m unittest discover -s tests -v
+      - name: Compile Btrfs fs-verity diagnostic
+        run: cc -O2 -Wall -Wextra -Werror -o /tmp/verity-btrfs-file scripts/verity-btrfs-file.c

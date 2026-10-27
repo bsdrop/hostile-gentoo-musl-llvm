@@ -1,0 +1,31 @@
+module desktop_runtime 1.0;
+
+# Gentoo strict refpolicy already grants pipewire_t access to
+# pipewire_runtime_t objects, but its OpenRC user session lacks transitions
+# for PipeWire's socket and optional Pulse compatibility directory directly
+# beneath the per-user XDG runtime directory. These transitions select the
+# existing dedicated type; they grant no new access to other domains.
+require {
+    type pipewire_t;
+    type user_runtime_t;
+    type pipewire_runtime_t;
+    type wireplumber_t;
+    type etc_t;
+    type systemd_tmpfiles_t;
+    class sock_file create;
+    class dir { create getattr setattr };
+    class file map;
+}
+
+type_transition pipewire_t user_runtime_t:sock_file pipewire_runtime_t;
+type_transition pipewire_t user_runtime_t:dir pipewire_runtime_t "pulse";
+
+# WirePlumber already reads etc_t files, but strict refpolicy omitted mmap for
+# Gentoo's /etc/wireplumber/*.conf. The required hardware.audio profile is in
+# that file; without mmap it falls back to a dummy output.
+allow wireplumber_t etc_t:file map;
+
+# OpenRC runs Gentoo's tmpfiles implementation at boot. It has permission to
+# manage user_runtime_root_t, but strict refpolicy omitted creation of its
+# correctly labeled user_runtime_t children for the explicit desktop rule.
+allow systemd_tmpfiles_t user_runtime_t:dir { create getattr setattr };

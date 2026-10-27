@@ -1,0 +1,13 @@
+version=1
+format=1
+algorithm=sha256
+data_block_size=4096
+hash_block_size=4096
+data_blocks=4941505
+disk_bytes=20240404480
+stream_bytes=20240404268
+hash_bytes=159383552
+salt=a03e77cca901a5354840cf144e40da8f76d7c17b3453fce9aa1fd10c6ff2669d
+root_hash=76c1e3dcc2596433b1ac5b38445921a8b345e5a627e4724a82d90c565559afb6
+hash_sha256=f4f6a434f85361d4bbac9e08a673c665a6d0e2dffb9f9b9df510c213d0f4c9bf
+stream_sha256=e40f61fb4825ecb23980fbe8fa1b6e44bea2cefeecfd1e4e1a33fd7e8cf0376f

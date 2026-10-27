@@ -34,12 +34,12 @@ the narrative for E5–E15. There is no E21.
 - **E8 — `FEATURES=-test` for `dev-python/*`.** Pervasive Python test-dependency cascades (pillow,
   setuptools slot conflicts, pyqt6). C extensions are still compiled with the project flags; only
   `pytest` runs are skipped. Bounded to one ecosystem.
-- **E9 — libselinux musl patch, plus `FEATURES=-test` for `audit`.**
-  `patches/sys-libs/libselinux/0001-musl-no-stat64.patch`: `selinux_restorecon.c` uses the glibc-only
-  `struct stat64` and `lstat64()` (Makefile `USE_LFS=y`), which musl lacks. A two-line patch maps
-  `stat64`→`stat` and `lstat64`→`lstat`. `audit` fails its test phase on musl, so its tests are
-  disabled. Minimal musl portability fix; full diff in `config/etc-portage/patches/` and
-  [08-findings.md](08-findings.md).
+- **E9 — historical libselinux musl patch, plus `FEATURES=-test` for `audit`.**
+  `libselinux-3.10-r1` used glibc-only `stat64` and `lstat64`; its two-line patch is archived in
+  `config/experiments/legacy-patches/sys-libs/libselinux/`. Current `libselinux-3.11-r1` uses
+  `stat` and `lstat` already, so applying the old patch breaks the build. The active Portage
+  configuration omits it. `audit` tests remain disabled for the historical musl test failure;
+  see [08-findings.md](08-findings.md).
 
 ## Profile mask override
 
@@ -52,7 +52,12 @@ the narrative for E5–E15. There is no E21.
 - **E11 — do not run `@world` under `FEATURES=test`; use command-scoped `-test` for bulk rebuilds.**
   Test dependencies pull `xorg-server` and `mesa[X]` (through `glib` → `dconf[test]`) plus an
   unsatisfiable `iptables` and `xorg-server[xvfb]`. This protects the no-X11 target; global `test`
-  stays on for normal builds.
+  stays on for normal builds. The 2026-10-25 refresh also needed this exception for the boot-tooling
+  merge; see [11-refresh-validation.md](11-refresh-validation.md).
+  A later [A/B firmware license follow-up](../artifacts/rx9060xt-license-world-20261026.md)
+  confirmed `FEATURES=-test emerge -pvuDN @world` resolves to zero pending
+  packages in both tested roots after an optional, exact-package
+  `linux-firmware` license allowance. Global `FEATURES=test` remains set.
 - **E12 — command-scoped `FEATURES=-test` for the SELinux base-integration rebuild.** Same reason.
 
 ## sandbox and elogind
@@ -61,7 +66,8 @@ the narrative for E5–E15. There is no E21.
   which the sandbox denies, so all emerge installs fail once SELinux is active. Fix:
   `SANDBOX_WRITE=/proc/self/attr/:/proc/thread-self/attr/`.
 - **E14 — elogind is a build blocker on musl.** Two issues. (1) `journal-file.h` used `struct stat`
-  without `<sys/stat.h>`; fixed by `patches/sys-auth/elogind/0001-musl-sys-stat.patch`. (2)
+  without `<sys/stat.h>`; the experimental patch is archived under
+  `config/experiments/legacy-patches/sys-auth/elogind/`. (2)
   `src/shared/user-record-nss.h` includes `<gshadow.h>`, and musl has no gshadow API (`struct sgrp`,
   `getsgnam`, and so on are glibc-only). This is missing functionality, not a missing include, and
   would require source changes to remove the gshadow usage. elogind therefore does not build on musl.

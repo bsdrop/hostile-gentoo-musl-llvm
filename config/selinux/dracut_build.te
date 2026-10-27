@@ -1,0 +1,27 @@
+module dracut_build 1.0;
+
+# An enforcing sysadm builds a replacement UKI from an encrypted Btrfs slot.
+# Give dracut its own private temporary label instead of granting depmod
+# access to generic /var/tmp or /run content. The directory is mode 0700.
+require {
+    type sysadm_t;
+    type kmod_t;
+    attribute file_type;
+    class dir { add_name create getattr open read remove_name rename rmdir search setattr write };
+    class file { append create getattr ioctl link lock map open read rename setattr unlink write };
+    class lnk_file { create getattr read rename unlink };
+    class chr_file { create getattr read setattr unlink write };
+}
+
+type gentooshit_dracut_tmp_t;
+typeattribute gentooshit_dracut_tmp_t file_type;
+
+allow sysadm_t gentooshit_dracut_tmp_t:dir { add_name create getattr open read remove_name rename rmdir search setattr write };
+allow sysadm_t gentooshit_dracut_tmp_t:file { append create getattr ioctl link lock map open read rename setattr unlink write };
+allow sysadm_t gentooshit_dracut_tmp_t:lnk_file { create getattr read rename unlink };
+allow sysadm_t gentooshit_dracut_tmp_t:chr_file { create getattr read setattr unlink write };
+
+# depmod writes only to the private copy of the new release's module tree.
+allow kmod_t gentooshit_dracut_tmp_t:dir { add_name getattr open read remove_name search write };
+allow kmod_t gentooshit_dracut_tmp_t:file { create getattr open read rename setattr unlink write };
+allow kmod_t gentooshit_dracut_tmp_t:lnk_file { getattr read };

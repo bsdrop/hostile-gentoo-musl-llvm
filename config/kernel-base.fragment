@@ -1,5 +1,6 @@
 # kernel config fragment (merged onto `make defconfig` with clang/LLVM=1).
-# Goal: boot a virtio UEFI guest off ext4 root with no initramfs, plus SELinux + hardening.
+# Base: boot a virtio UEFI guest from direct ext4, plus SELinux and hardening.
+# The separate encrypted image adds dm-crypt and a dracut initramfs.
 
 # --- boot/firmware ---
 CONFIG_EFI=y
@@ -7,21 +8,44 @@ CONFIG_EFI_STUB=y
 CONFIG_EFI_MIXED=n
 CONFIG_FB_EFI=y
 CONFIG_EFIVAR_FS=y
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
+
+# --- retired physical buses and legacy raw I/O (modern x86 fixture) ---
+# Re-enable only in a separately reviewed old-hardware profile if a device
+# inventory actually finds PC Cards, AGP graphics, or an iopl/ioperm user.
+# EXPERT exposes the 16-bit and legacy vsyscall switches; requests for =n
+# otherwise silently resolve back to =y in this kernel.
+CONFIG_EXPERT=y
+CONFIG_PCMCIA=n
+CONFIG_CARDBUS=n
+CONFIG_YENTA=n
+CONFIG_AGP=n
+CONFIG_X86_IOPL_IOPERM=n
+CONFIG_MODIFY_LDT_SYSCALL=n
+CONFIG_X86_16BIT=n
+CONFIG_X86_VSYSCALL_EMULATION=n
+CONFIG_DEVPORT=n
 
 # --- console (serial for headless boot) ---
 CONFIG_SERIAL_8250=y
 CONFIG_SERIAL_8250_CONSOLE=y
 CONFIG_CMDLINE_BOOL=y
+CONFIG_CMDLINE=""
 
 # --- virtio (root disk, net, etc.) built-in so no initramfs needed ---
 CONFIG_VIRTIO=y
 CONFIG_VIRTIO_PCI=y
-CONFIG_VIRTIO_PCI_LEGACY=y
+# Current QEMU uses Virtio 1; the pre-1.0 PCI compatibility code is not needed.
+CONFIG_VIRTIO_PCI_LEGACY=n
 CONFIG_VIRTIO_BLK=y
 CONFIG_VIRTIO_NET=y
 CONFIG_VIRTIO_CONSOLE=y
 CONFIG_VIRTIO_BALLOON=y
+CONFIG_HW_RANDOM_VIRTIO=y
+CONFIG_HW_RANDOM_VIA=n
 CONFIG_VIRTIO_INPUT=y
+CONFIG_INPUT_EVDEV=y
 CONFIG_SCSI_VIRTIO=y
 
 # --- root filesystem: ext4 must be built-in (no initramfs); other FS come from defconfig ---
@@ -30,23 +54,39 @@ CONFIG_EXT4_FS=y
 # --- DRM for virtio-gpu / wayland (virgl) ---
 CONFIG_DRM=y
 CONFIG_DRM_VIRTIO_GPU=y
+# This guest has only virtio graphics; avoid the large built-in Intel GPU driver.
+CONFIG_DRM_I915=n
 CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+
+# --- QEMU HDA audio for a real PipeWire/ALSA device ---
+CONFIG_SND_HDA_INTEL=y
+CONFIG_SND_HDA_GENERIC=y
 
 # --- networking core ---
 CONFIG_INET=y
 CONFIG_PACKET=y
 CONFIG_UNIX=y
+# A static kernel must carry the firewall engine itself. The existing
+# iptables executable cannot load a missing filter table with MODULES=n.
+CONFIG_NF_TABLES=y
+CONFIG_NF_TABLES_INET=y
+CONFIG_NFT_CT=y
 
 # --- SELinux + auditing + hardening (security target) ---
 CONFIG_SECURITY=y
 CONFIG_SECURITYFS=y
 CONFIG_SECURITY_NETWORK=y
 CONFIG_SECURITY_SELINUX=y
+# Bring-up only: enables permissive boot and rescue. After strict/enforcing is
+# verified, config/kernel-enforcing.fragment turns both options off.
 CONFIG_SECURITY_SELINUX_BOOTPARAM=y
 CONFIG_SECURITY_SELINUX_DEVELOP=y
 CONFIG_SECURITY_SELINUX_AVC_STATS=y
 CONFIG_DEFAULT_SECURITY_SELINUX=y
-CONFIG_LSM="landlock,lockdown,yama,integrity,selinux,bpf"
+CONFIG_LSM="landlock,lockdown,yama,selinux"
 CONFIG_AUDIT=y
 CONFIG_AUDITSYSCALL=y
 CONFIG_EXT4_FS_SECURITY=y
@@ -66,7 +106,7 @@ CONFIG_INIT_STACK_ALL_ZERO=y
 CONFIG_SLAB_FREELIST_RANDOM=y
 CONFIG_SLAB_FREELIST_HARDENED=y
 
-# --- cgroups/namespaces for elogind/openrc/containers ---
+# --- cgroups/namespaces for OpenRC and containers ---
 CONFIG_CGROUPS=y
 CONFIG_NAMESPACES=y
 CONFIG_BLK_DEV_INITRD=y

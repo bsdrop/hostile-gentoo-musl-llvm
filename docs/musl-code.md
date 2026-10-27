@@ -1,20 +1,25 @@
 # musl image — code only (diffs / configs / key commands)
 
-> Generated from the actual artifacts. Minimal prose. Narrative: docs/02,04,07,08.
+> Historical excerpt generated from the earlier run's artifacts. Use the live files under
+> `config/` for a fresh installation; this appendix also records experiments that the installer
+> does not apply. Narrative: docs/02,04,07,08.
+
+The `qa-kde` block below records a separate KDE attempt. Its X flags are now kept in
+`config/experiments/package.use/qa-kde` and are not applied by the base installer.
 
 ## /etc/portage/make.conf
 ```sh
 # Gentoo musl/LLVM hostile VM make.conf
 # Profile: default/linux/amd64/23.0/musl/llvm
 # Toolchain (clang/clang++/ld.lld/llvm-ar/llvm-nm) is set by the profile; not overridden here.
-# Exceptions & rationale: /root/ai-run/constraint-exceptions.md
+# Exceptions & rationale: repository docs/07-exceptions.md
 
 CHOST="x86_64-pc-linux-musl"
 
 # Hostile hardening flags. Do not remove globally to make builds pass.
 COMMON_FLAGS="-march=x86-64-v3 -O3 -pipe"
 COMMON_FLAGS="${COMMON_FLAGS} -fstack-protector-strong -fno-semantic-interposition"
-# LTO: ThinLTO for base bring-up; escalate to full -flto later (user request). See exceptions doc.
+# The final configuration uses full LTO; the historical bring-up used ThinLTO first.
 COMMON_FLAGS="${COMMON_FLAGS} -flto"
 COMMON_FLAGS="${COMMON_FLAGS} -D_FORTIFY_SOURCE=3 -fstack-clash-protection -fcf-protection=full -ftrivial-auto-var-init=zero -fzero-call-used-regs=used-gpr"
 CFLAGS="${COMMON_FLAGS}"
@@ -148,7 +153,10 @@ FEATURES="-test"
 -selinux
 ```
 
-## patches/sys-libs/libselinux/0001-musl-no-stat64.patch
+## Archived libselinux 3.10 patch (`config/experiments/legacy-patches/`)
+
+This patch records the historical 3.10 fix. Do not install it with libselinux 3.11: that source
+already uses `stat` and `lstat`, and the patch fails to apply.
 ```diff
 --- a/src/selinux_restorecon.c	2026-06-21 12:50:54.150860027 +0000
 +++ b/src/selinux_restorecon.c	2026-06-21 12:50:54.151881263 +0000
@@ -240,7 +248,7 @@ CONFIG_SECURITY_SELINUX_BOOTPARAM=y
 CONFIG_SECURITY_SELINUX_DEVELOP=y
 CONFIG_SECURITY_SELINUX_AVC_STATS=y
 CONFIG_DEFAULT_SECURITY_SELINUX=y
-CONFIG_LSM="landlock,lockdown,yama,integrity,selinux,bpf"
+CONFIG_LSM="landlock,lockdown,yama,selinux"
 CONFIG_AUDIT=y
 CONFIG_AUDITSYSCALL=y
 CONFIG_EXT4_FS_SECURITY=y
@@ -300,6 +308,8 @@ CONFIG_VMAP_STACK=y
 # --- lockdown LSM (cmdline already lists lockdown in CONFIG_LSM; enable the module) ---
 CONFIG_SECURITY_LOCKDOWN_LSM=y
 CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
+CONFIG_SECURITY_LANDLOCK=y
+CONFIG_SECURITY_YAMA=y
 # mode chosen at boot via lockdown= (integrity by default; can use confidentiality)
 
 # --- memory allocator / list hardening (KSPP) ---
@@ -335,9 +345,9 @@ CONFIG_MODULE_SIG=n
 
 ## /etc/sysctl.d/99-qa-hardening.conf
 ```
-# /etc/sysctl.d/99-qa-hardening.conf — KSPP-style hardening + perf tuning.
-# Applies to BOTH the musl and glibc images. Values that need a kernel feature the VM lacks
-# (e.g. bbr/fq, some bpf knobs) just warn and are skipped — harmless.
+# /etc/sysctl.d/99-qa-hardening.conf — KSPP-style hardening + supported VM tuning.
+# Optional FQ/BBR settings moved to config/experiments after a fresh VM boot
+# showed that unsupported values make OpenRC's sysctl service fail.
 
 ############################ HARDENING (KSPP + common) ############################
 # kernel info-leak / introspection
@@ -345,13 +355,12 @@ kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
 kernel.printk = 3 3 3 3
 kernel.perf_event_paranoid = 3
-kernel.kexec_load_disabled = 1
+# New production profile builds kexec out; the procfs key is absent.
 kernel.sysrq = 0
-kernel.unprivileged_bpf_disabled = 1
-net.core.bpf_jit_harden = 2
+# The eBPF syscall/JIT are also built out.
 kernel.yama.ptrace_scope = 2
 dev.tty.ldisc_autoload = 0
-vm.unprivileged_userfaultfd = 0
+# USERFAULTFD is compiled out in the current production profile.
 kernel.randomize_va_space = 2
 # filesystem hardening
 fs.protected_symlinks = 1
@@ -380,8 +389,6 @@ vm.dirty_ratio = 10
 vm.dirty_background_ratio = 5
 vm.vfs_cache_pressure = 50
 vm.max_map_count = 1048576
-net.core.default_qdisc = fq
-net.ipv4.tcp_congestion_control = bbr
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
 net.ipv4.tcp_fastopen = 3

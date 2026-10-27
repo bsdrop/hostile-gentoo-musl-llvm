@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
-# SSH into the Gentoo guest (root). Usage: ./gssh 'command...'   or   ./gssh   (interactive)
-cd "$(dirname "$0")"
-exec sshpass -p gentooqa ssh -p 2224 \
-  -o StrictHostKeyChecking=no \
-  -o UserKnownHostsFile="$(pwd)/guest_known_hosts" \
-  -o ConnectTimeout=10 \
-  -o ServerAliveInterval=30 \
-  root@127.0.0.1 "$@"
+# SSH into the installed Gentoo guest. Uses the SSH agent or GENTOO_SSH_KEY.
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+RUNTIME="${GENTOO_RUNTIME_DIR:-$REPO/qemu-run}"
+SSH_PORT="${GENTOO_SSH_PORT:-2224}"
+umask 077
+mkdir -p "$RUNTIME"
+[[ -O "$RUNTIME" ]] || { echo "Runtime directory is not owned by this user: $RUNTIME" >&2; exit 1; }
+chmod 700 "$RUNTIME"
+args=(-F /dev/null -p "$SSH_PORT" -o StrictHostKeyChecking=yes
+      -o HostKeyAlgorithms=ssh-ed25519 -o GlobalKnownHostsFile=/dev/null
+      -o UpdateHostKeys=no -o BatchMode=yes -o ForwardAgent=no
+      -o "UserKnownHostsFile=$RUNTIME/guest_known_hosts"
+      -o ConnectTimeout=10 -o ServerAliveInterval=30)
+if [[ -n "${GENTOO_SSH_KEY:-}" ]]; then
+  args+=(-i "$GENTOO_SSH_KEY" -o IdentitiesOnly=yes)
+fi
+exec ssh "${args[@]}" root@127.0.0.1 "$@"

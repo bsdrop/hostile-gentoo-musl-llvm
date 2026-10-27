@@ -1,0 +1,17 @@
+# Optional bare-metal AMD hypervisor role, based on the current host's
+# observed kvm_amd, vhost_net, tun and bridge use. Does not enable VFIO.
+# CONFIG_KVM_GUEST is a different feature and can stay disabled.
+CONFIG_VIRTUALIZATION=y
+CONFIG_KVM=y
+CONFIG_KVM_AMD=y
+CONFIG_KVM_INTEL=n
+CONFIG_KVM_AMD_SEV=n
+CONFIG_KVM_XEN=n
+CONFIG_TUN=y
+CONFIG_BRIDGE=y
+CONFIG_VHOST=y
+CONFIG_VHOST_NET=y
+CONFIG_NF_TABLES_BRIDGE=y
+CONFIG_NFT_BRIDGE_META=y
+CONFIG_NF_CONNTRACK_BRIDGE=y
+CONFIG_BRIDGE_NF_EBTABLES_LEGACY=n

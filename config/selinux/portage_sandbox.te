@@ -1,0 +1,25 @@
+module portage_sandbox 1.0;
+
+# Clang/Portage's build namespace mounts a private procfs for its isolated
+# ebuild phases. Gentoo strict refpolicy omits this permission from portage_t.
+# This was observed as portage_t -> proc_t:filesystem mount (EACCES) while
+# emerging cryptsetup and dracut; keep the Portage sandbox enabled.
+require {
+    type portage_t;
+    type proc_t;
+    type node_t;
+    class filesystem mount;
+    class dir mounton;
+    class udp_socket node_bind;
+    class tcp_socket node_bind;
+}
+
+allow portage_t proc_t:filesystem mount;
+allow portage_t proc_t:dir mounton;
+
+# The network sandbox uses a local ::1 listener, and musl's resolver binds a
+# local UDP source socket for downloads. Without node_bind, verified distfiles
+# fail to resolve under strict/enforcing. This does not grant a network connect
+# permission to ebuild domains.
+allow portage_t node_t:udp_socket node_bind;
+allow portage_t node_t:tcp_socket node_bind;

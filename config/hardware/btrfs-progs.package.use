@@ -1,0 +1,3 @@
+# Minimal runtime tools for the optional Btrfs/LUKS host profile.
+# Keep convert for a separately reviewed migration; use zstd, not LZO.
+sys-fs/btrfs-progs -man -lzo -experimental -reiserfs -static -static-libs -udev

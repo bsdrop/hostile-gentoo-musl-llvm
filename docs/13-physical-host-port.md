@@ -1,0 +1,554 @@
+# 13 · From the VM fixture to physical x86_64 hardware
+
+The current installer intentionally refuses a non-QEMU disk. The VM is the reproducible test
+fixture; a physical installation is a separate target that must earn its own boot, recovery,
+graphics, audio, network, Secure Boot, LUKS, and SELinux evidence. **No physical Gentoo install
+has been performed by this repository.** Do not remove the QEMU guard from `install.sh` and run
+it on a host: its partition layout, virtio assumptions, OVMF variable store, and test keys are
+specific to the fixture.
+
+## Inventory before choosing a build
+
+Run `scripts/host-preflight.sh` on the intended machine. It is read-only and reports the UEFI
+mode and SecureBoot/SetupMode variables, CPU model and an x86-64-v3 feature *hint* across every
+reported logical CPU, PCI display,
+storage, network and USB controllers, disk names and sizes without serial numbers, and the
+currently mounted root. It also lists loaded KVM, vhost, TAP/bridge and VFIO
+modules as host-role hints; built-in drivers do not appear in that list. It
+also lists bridge names and states without MAC addresses for firewall and
+libvirt planning. It
+never selects or formats a disk. The script was exercised on a UEFI
+AMD/AMDGPU/NVMe host on 2026-10-25; that validates the inventory script only, not Gentoo on that
+hardware. Inspect **all** CPUs, the exact GPU PCI ID and generation, storage controller, input
+devices for the LUKS prompt, Wi-Fi/NIC firmware, and the firmware's key-enrollment UI separately.
+Use stable `/dev/disk/by-id/` identities during any future installer preflight; a guessed
+`/dev/sdX` is unacceptable for a destructive host operation.
+
+The VM uses `-march=x86-64-v3`; that executable set cannot run on every Intel or AMD CPU.
+`config/make.conf` reads the empty `/etc/portage/hardware.conf` created by the VM installer;
+the operator can set
+`GENTOO_MARCH` and `VIDEO_CARDS`. On an unconfirmed machine start with `GENTOO_MARCH="x86-64"`
+and the selected graphics flags, then verify the processor before choosing a higher ISA level.
+That file can override Portage variables used by root-run builds; keep it and every
+parent under `/etc/portage` root-owned and unwritable by ordinary users.
+The flag list follows the cumulative [x86-64 psABI microarchitecture levels](https://gitlab.com/x86-psABIs/x86-64-ABI/-/raw/master/x86-64-ABI/low-level-sys-info.tex).
+The preflight's `/proc/cpuinfo` hint is not a complete CPUID, XCR0, or firmware compatibility test. Keep a
+portable rescue environment even after a host-specific rebuild.
+
+## Kernel and userspace choices
+
+The candidate fragments in `config/hardware/` are additions to, or overrides of, the VM's base,
+hardened, crypto, and enforcing fragments. `storage-uefi.fragment` enables NVMe, AHCI/SCSI,
+USB storage and keyboard input, plus simple DRM for a visible unlock prompt. The GPU fragments
+select drivers as modules so firmware can be read after the encrypted root opens. Merge fragments
+in order, run `make olddefconfig`, inspect every requested symbol in the resulting `.config`,
+then build and test in a *hardware-matched disposable boot path*. A Kconfig request is not proof
+that the needed driver, firmware, display connector, or resume path works. The Linux firmware
+package and, where relevant, Intel microcode or SOF firmware need explicit review for the
+specific machine. Gentoo's [kernel handbook](https://wiki.gentoo.org/wiki/Handbook:AMD64/Installation/Kernel)
+documents firmware and boot-critical storage requirements.
+The VM-only [`virtio-no-modules.fragment`](../config/hardware/virtio-no-modules.fragment)
+sets `CONFIG_MODULES=n`; do not merge it into a physical profile that needs
+GPU, Wi-Fi, storage, or external modules.
+The separate VM-only
+[`virtio-minimal-modules.fragment`](../config/hardware/virtio-minimal-modules.fragment)
+removes wireless, NFS/9p, legacy iptables, physical Ethernet, ATA/SCSI, and
+USB support because the tested guest uses virtio devices. Do not use that
+fragment in a physical build; the actual NIC, storage controller, unlock
+keyboard, and peripheral paths must be enabled from the hardware inventory.
+The common base also disables PC
+Cards/CardBus, AGP, and the old `iopl`/`ioperm` interface. Inspect real legacy
+devices before applying that base unchanged to older machines. It also
+removes `modify_ldt`/16-bit segments, vsyscall emulation, `/dev/port`, and
+pre-1.0 virtio PCI compatibility. A physical host or a virtualized recovery
+path using one of these old interfaces needs a separately reviewed profile;
+normal 32-bit ELF compatibility is still retained. The Zen and
+linux-hardened source candidates have their own
+[comparison gate](14-kernel-candidates.md); neither has passed a physical boot.
+The UEFI firmware and many GPU, Wi-Fi, audio and CPU microcode payloads remain opaque even when
+the kernel driver is open source. Record exact firmware package versions and hashes for each
+hardware build, and choose hardware with an acceptable firmware boundary. A source-built userspace
+does not make those device programs inspectable.
+
+On 2026-10-25, each graphics fragment plus `storage-uefi.fragment` was merged into a separate
+temporary config using the VM's `gentoo-sources-7.3.0` tree and `make olddefconfig`. NVMe, USB
+HID and simple DRM resolved to `y`; Intel i915, Intel Xe, AMDGPU, and Nouveau resolved to `m` in
+their respective profiles. The source tree's active `.config` hash was unchanged. This proves only that
+these symbols resolve in that kernel version.
+An [exact-selection follow-up](../artifacts/physical-gpu-selection-20261026.md)
+resolved i915, Xe and Nouveau separately from copies of the later PAMD5B
+config on Gentoo 7.3. Each selected backend resolved to `m` and the other
+three in-tree GPU backends to `n`. Those copies retained AMD CPU/KVM and
+Realtek NIC choices; they are GPU-only Kconfig previews, not Intel or NVIDIA
+hardware builds.
+
+The [physical kernel config gate](../scripts/verify-physical-kernel-config.py) reads the
+**resolved** `.config` and requires the selected encrypted-root controller and LUKS
+keyboard path to be built in. It also checks UKI, the selected root filesystem
+(`--root-fs ext4` by default, or `--root-fs btrfs`), crypto, strict SELinux,
+lockdown, KCFI/ThinLTO, nftables and either a module-free headless kernel or
+forced signatures on all loadable modules. GPU drivers selected by the
+`--gpu` options must resolve to modules; `nvidia-proprietary` additionally
+requires the pinned external-module public certificate and modversions.
+Unselected AMDGPU, i915, Xe and Nouveau backends must resolve to `n`.
+Repeat `--gpu` for each intended backend on a hybrid host; an extra backend
+does not become approved merely because it appears in the module allowlist.
+`--host-kvm amd` and `--host-kvm intel` also require the opposite vendor's
+KVM backend to be disabled. `--physical-only` rejects the Virtio DRM display
+driver as well as the other guest-only Virtio paths.
+Name each inventoried NIC driver's actual Kconfig symbol with
+`--network-driver`; the gate verifies it is built but cannot prove the PCI ID
+matches that driver. A module-capable kernel must also supply an exact
+`--module-allowlist` of `CONFIG_` symbols resolved to `m`; an unexpected
+or missing modular **Kconfig symbol** fails the gate. Some symbols emit
+more than one `.ko`, so also verify the installed paths and signatures
+against a separate file allowlist after `modules_install`. Out-of-tree NVIDIA
+modules need a separate source, signature and runtime review. Repeat `--gpu` for a hybrid laptop and `--input` for an
+independent unlock keyboard path. For the current host inventory, the
+candidate-only check is:
+
+```sh
+python3 scripts/verify-physical-kernel-config.py \
+  --config path/to/resolved/.config --storage nvme --input usb \
+  --gpu amd --network-driver CONFIG_R8169 \
+  --module-allowlist config/hardware/physical-amd-r8169-modules.allow \
+  --host-kvm amd --require-nft-nat \
+  --only-net-vendor CONFIG_NET_VENDOR_REALTEK \
+  --require-disabled CONFIG_8139TOO \
+  --require-disabled CONFIG_INTEL_IOMMU
+```
+
+### Optional Btrfs root and reflinks
+
+The host's existing root is Btrfs, so a host-side `cp --reflink=always source
+clone` can share file extents when both paths are on that Btrfs filesystem.
+This is useful for a stopped VM image or a source tree stored on the host.
+The original Gentoo VM and the ext4 A/B encrypted clone have ext4 roots, where
+reflinks fail. A separate encrypted Btrfs guest booted from an own-key signed
+UKI, and `cp --reflink=always` worked inside its root: editing the clone left
+the source unchanged. Reflink on the Btrfs host is useful for a powered-off
+qcow2. It does not make a live qcow2 copy crash-consistent; shut the guest
+down or use a reviewed VM snapshot mechanism first. A reflink also shares
+physical extents on the same filesystem, so keep an independent backup.
+Reflinks cannot cross filesystem boundaries, including two separate Btrfs
+filesystems. An inactive `@` snapshot already shares unchanged extents with
+its parent. Moving that snapshot to a different physical disk requires a
+stream such as `btrfs send`/`receive`, or a file-level backup that preserves
+ownership, ACLs, xattrs and SELinux labels. The off-device recovery trial is
+recorded in [the backup artifact](../artifacts/btrfs-offdevice-backup-20261026.md).
+The [separate-key home boot trial](../artifacts/btrfs-separate-keyed-home-20261026.md)
+reflinked its stopped source image on one host Btrfs filesystem, then used
+`rsync -aHAXS` to populate new, distinct root and home LUKS2/Btrfs volumes.
+The [signed recovery boot](../artifacts/btrfs-offdevice-boot-20261026.md)
+used a same-filesystem reflink to make a disposable writable image from that
+verified backup, then booted a newly signed UKI against its fresh ESP and
+LUKS/Btrfs UUIDs. This remains a VM proof, not a physical firmware or driver
+test.
+
+For a physical LUKS root candidate, merge
+[`root-btrfs.fragment`](../config/hardware/root-btrfs.fragment) and run the
+config gate with `--root-fs btrfs`. Keep Btrfs built in for root mount, and
+review the actual subvolume layout, mount options, initrd and UKI command
+line together. The migration script now has an explicit `--root-fs btrfs`
+path; its `@` root, isolated `@swap`, signed `rootfstype=btrfs` command line,
+strict SELinux labels and post-mount swap service booted twice in a disposable
+VM. The [integrated Btrfs run record](../artifacts/btrfs-luks-uki-20261026.md)
+describes the evidence and limits. A [later UKI A/B run](../artifacts/btrfs-uki-ab-20261026.md)
+booted both signed slots and returned to A after promotion and rollback. The earlier
+[kernel and host reflink trial](../artifacts/btrfs-host-profile-20261026.md)
+provides separate config evidence. These VM trials do not establish a physical
+motherboard, GPU, NIC or keyboard path.
+An additional [signed root-slot run](../artifacts/btrfs-root-slot-20261026.md)
+booted a separate `@trial` subvolume from B and returned to A's `@` root;
+their root contents stayed isolated. The online snapshot did not coordinate
+application state or establish package-update rollback.
+The [versioned B-root run](../artifacts/btrfs-versioned-root-20261026.md)
+then reflinked the kernel source tree within `@trial`, built PAMD5C with a
+distinct signed module tree, booted B's new own-key UKI, and returned to A's
+older PAMD5B on the next boot. A root subvolume snapshot supplies the
+separate root identity; reflinks share unchanged file data within Btrfs.
+This still does not establish whole-userspace rollback or physical hardware.
+The [root-slot helper probe](../artifacts/btrfs-root-slot-helper-20261026.md)
+added a fail-closed way to turn a reviewed read-only snapshot into a new
+top-level root and update its fstab before publication. The helper does not
+coordinate application state or sign a UKI, so it is one update step rather
+than a complete physical-host recovery mechanism.
+The [signed VM follow-up](../artifacts/btrfs-root-slot-boot-20261026.md)
+booted a helper-created root through a temporary B UKI, returned to A,
+restored the original B UKI, booted the restored B, and returned to A again.
+This exercises the ordered VM recovery steps while leaving real keyboard,
+GPU, NIC and application consistency tests outstanding.
+The [Portage rollback probe](../artifacts/btrfs-portage-rollback-20261026.md)
+installed a package in a signed disposable root and confirmed that its
+binary, package database and world entry disappeared on return to A. The
+original B was restored and booted. This covers one package transaction on
+the VM's single-root `/usr` and Portage layout; a physical host with a
+separate persistent `/var` or `/usr` must redesign that boundary before
+using root-slot rollback. The helper now refuses those split layouts.
+The [offline A snapshot trial](../artifacts/btrfs-offline-a-snapshot-20261026.md)
+then one-shot booted known B and snapshotted A while it was unmounted. A
+matching own-key signed clone booted with strict SELinux and exact firmware
+bytes, returned to A, and the original B was restored and booted. The
+read-only current-A snapshot was retained for further recovery tests. This
+reduces live-root write races, while application data on separate mounts
+still requires coordinated quiescence and an independent backup.
+
+The current host reports AMD GPU PCI `1002:7590`, NVMe, USB xHCI and Realtek
+NIC PCI `10ec:8168` driven by `r8169`; its corresponding
+[`network-realtek-r8169.fragment`](../config/hardware/network-realtek-r8169.fragment)
+is a concrete candidate, not a universal Ethernet selection. The
+[isolated config trial](../artifacts/physical-kernel-profile-20261026.md)
+resolved these fragments on Gentoo 7.3 and passed the gate. No resulting
+kernel or module was built or booted on the host. Firmware, out-of-tree driver
+compatibility, keyboard visibility at the real LUKS prompt, and recovery
+still need device-specific tests before physical installation.
+The [initial RX 9060 XT firmware gate](../artifacts/rx9060xt-firmware-gate-20261026.md)
+found a concrete blocker: at that stage the encrypted VM had no persistent GPU firmware,
+and the 14 relevant files on the current host are `.zst` while PAMD4 has
+`CONFIG_FW_LOADER_COMPRESS=n`. The reviewed
+[manifest](../config/hardware/rx9060xt-amdgpu-firmware.paths) records names
+declared by the PAMD4 module for this host's AMD IP blocks.
+`scripts/verify-firmware-set.py` checks the exact module release, resolved
+kernel config, declared firmware names, file presence and compression format.
+It can additionally require one SHA-256 per installed file with
+`--sha256-manifest`, verify compressed payload integrity with `zstd` or `xz`,
+and require root-owned, non-writable, non-symlinked files below the resolved firmware root with
+`--require-root-owned`. When the entire vendor directory is deliberately
+minimal, pass `--exact-vendor-directories` with the SHA-256 manifest too. It
+rejects any extra file, symlink or subdirectory in each vendor directory named
+by the manifest. It does not scan other vendor directories. Omit this option
+when the named vendor directory intentionally contains additional reviewed
+device firmware. The
+[host byte-hash observation](../artifacts/rx9060xt-host-firmware-20261026.sha256)
+pins this host's present Arch package bytes only. Generate a separate
+manifest after the chosen Gentoo package is installed; passing hashes do not
+make opaque firmware inspectable or prove that a GPU initializes.
+Supply uncompressed files from a reviewed Gentoo firmware package for this
+candidate, or build a distinct kernel and signed UKI with zstd firmware
+loading. The package's license and AMD microcode/initramfs flags require
+review before a physical install. The
+[RX 9060 XT package USE profile](../config/hardware/rx9060xt-linux-firmware.package.use)
+and 14-path manifest were staged in the encrypted VM; a resolver-only
+preview selected one firmware package with the intended flags. At that stage
+no firmware package had been fetched or installed, and no persistent license
+acceptance was made. This gate cannot replace a GPU boot test.
+For a distinct kernel that enables zstd firmware loading, the
+[zstd-only kernel fragment](../config/hardware/firmware-zstd-only.fragment)
+and [alternative package USE line](../config/hardware/rx9060xt-linux-firmware-zstd.package.use)
+select the compressed files without also enabling XZ. Choose **one** of the
+plain and zstd firmware package lines for each root; combining them is
+ambiguous. The optional `--firmware-zstd-only` kernel config gate checks the
+resolved decoder selections. A Btrfs VM
+[PAMD5D candidate record](../artifacts/pamd5d-zstd-firmware-20261026.md)
+shows the separate release built and signed, its actual `amdgpu.ko` passing
+the 14-file host firmware hash/format gate, B booting with zstd support, and
+an ordinary reboot returning to older A. The later
+[Gentoo B-root install](../artifacts/rx9060xt-gentoo-install-20261026.md)
+merged `sys-kernel/linux-firmware-20261019` with `savedconfig` and
+`compress-zstd` and a command-scoped license allowance, then checked exactly
+14 root-owned, labeled, hash-pinned files against PAMD5D's signed AMDGPU
+module. The package and files survived a second B boot; a normal reboot
+returned to A. Portage's kernel capability check required both `KERNEL_DIR`
+and `KBUILD_OUTPUT` to name the PAMD5D versioned tree. The physical GPU was
+not exercised.
+When updating an A/B Btrfs host, keep each root slot's installed firmware
+format compatible with that slot's kernel. A running A kernel without zstd
+support cannot use B's compressed files; verify the fallback root's firmware
+and module pair before promoting B on physical hardware. The later
+[A fallback firmware run](../artifacts/rx9060xt-a-fallback-firmware-20261026.md)
+installed the same 14 raw payloads as plain files for PAMD5B, after making a
+read-only Btrfs snapshot of A. Its verified A→B→A boot sequence preserved
+plain files in A and zstd files in B. This is still a VM-tested fallback;
+the physical GPU and recovery controls remain untested. The ESP and swap
+subvolume are shared, while `/usr/lib/firmware` is part of each root snapshot
+in this layout.
+The [license/world follow-up](../artifacts/rx9060xt-license-world-20261026.md)
+checked that all 14 selected paths in the 20261019 distfile's `WHENCE` map
+to `LICENSE.amdgpu`, then put an exact-package allowance in both VM roots.
+The [optional package.license profile](../config/hardware/rx9060xt-linux-firmware.package.license)
+is for a physical host only after reviewing its firmware and license text;
+the generic installer does not copy it. The text describes binary-only
+firmware and restricts reverse engineering, so this GPU path cannot meet a
+strictly open-firmware requirement. If chosen, install only this profile in
+`/etc/portage/package.license/`, recheck ownership and SELinux labels, and
+run `FEATURES=-test emerge -pvuDN @world` to preview the update graph.
+Both VM roots returned zero pending packages without a license mask warning.
+This does not establish future firmware compatibility or a successful full
+world rebuild.
+The optional
+[`physical-amd-r8169-minimal.fragment`](../config/hardware/physical-amd-r8169-minimal.fragment)
+removes current-host-unused Wi-Fi, NFS/9p, tunnels, legacy xtables and
+Intel thermal support while retaining nftables NAT
+for future VM networking. The resolved preview reduced `=m` symbols from
+30 to the 12 reviewed NIC/GPU Kconfig symbols in the
+[allowlist](../config/hardware/physical-amd-r8169-modules.allow). This
+reduction is specific to the inventoried machine and its current workloads.
+The optional
+[`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
+requests the 70 other Ethernet vendor menus found enabled in the PAMD2
+resolved config to `n` while retaining Realtek and the generic Ethernet/PHY
+stack. This was drafted from the current PCI inventory during the PAMD2
+build and is **not** part of that running build. The later PAMD3 resolved
+config has only Realtek's vendor menu enabled and passes the exact-vendor
+gate. PAMD3 built and booted in QEMU with the intended LSMs; the detailed
+result is in the [build record](../artifacts/physical-kernel-build-20261026.md).
+The PAMD3 build exposed the still-enabled old Realtek 8139 driver and Intel
+IOMMU on the inventoried AMD host. The revised vendor fragment turns off
+`CONFIG_8139TOO`; the optional
+[`physical-amd-only.fragment`](../config/hardware/physical-amd-only.fragment)
+turns off Intel IOMMU while retaining AMD IOMMU. Merge both only for this
+AMD/R8169 machine, resolve Kconfig, and require those disabled symbols as
+shown above. An Intel host needs its own controller and IOMMU selection.
+The subsequent VM-bootable PAMD2 candidate uses the revised common
+hardening fragment to compile out kexec, tracing/debugfs, the eBPF
+syscall/JIT, USB monitoring and selected debug bookkeeping while retaining
+KCFI, ThinLTO, strict SELinux and an exact 12-symbol module allowlist. Its
+[`build record`](../artifacts/physical-kernel-build-20261026.md) distinguishes
+the completed first compile from this reduced build. The installed PAMD2
+release contains 13 signed `.ko` files because AMDGPU also emits
+`amdxcp.ko`. Check those exact paths with:
+
+```sh
+python3 scripts/verify-module-signatures.py RELEASE BUILD_CERT.x509 \
+  --allowlist config/hardware/physical-amd-r8169-modules.paths
+```
+
+PAMD2 booted with SELinux Enforcing, auditd and seatd running, but fails the
+revised gate because the old LSM list named Landlock and Yama without
+compiling them. PAMD3 corrects those built-in LSM selections and the
+Realtek-only vendor selection. It booted with strict SELinux Enforcing,
+Landlock and Yama active, Yama mode 2, auditd/seatd, signed modules and
+the VM firewall all verified. PAMD4 adds the two current-host-specific
+driver cuts and also passed the full VM boot and security checks. All these
+trials are in QEMU, not physical host boot evidence.
+The `stage-versioned-kernel.sh` migration helper now accepts an exact
+`--module-allowlist` for modular releases. It verifies every installed
+PKCS#7 signature against the saved build certificate on the read-only
+source and again on the encrypted destination. The
+[integrated PAMD4 UKI/LUKS trial](../artifacts/modular-uki-luks-20261026.md)
+staged all 13 signed modules, booted the PAMD4 kernel under the project's
+own Secure Boot keys and LUKS2, promoted B, then rolled back and booted
+the old A release. Both slots passed the secure guest checks. Matching
+physical AMD GPU, Realtek NIC, firmware and input devices remain untested.
+
+The VM boot candidate still retains built-in virtio disk, network and RNG
+to exercise the kernel under QEMU. For a bare-metal-only final config,
+merge [`physical-no-guest-virtio.fragment`](../config/hardware/physical-no-guest-virtio.fragment)
+**last** and repeat the config gate with `--physical-only`. The PAMD4-based
+host-only [resolved config](../artifacts/kernel-configs/physical-amd-pamd4-hostonly.config)
+passed with AMD host KVM, nftables NAT, the exact 12 modular symbols and the
+two unused-driver cuts. It has not been compiled or booted.
+The resulting config cannot boot the virtio test VM, so it requires its own
+real-hardware boot and recovery evidence before use.
+If this machine will also host QEMU/libvirt guests, merge
+[`host-kvm-libvirt-amd.fragment`](../config/hardware/host-kvm-libvirt-amd.fragment)
+and add `--host-kvm amd` to the gate; PAMD4 and its host-only preview already
+include those requirements. The current host actually uses
+`kvm_amd`, `vhost_net`, `tun` and `bridge`; the first physical preview lacked
+all four. The corrected host-only preview resolves KVM AMD, TAP, bridge and
+vhost-net to `y`, plus nftables bridge-family and bridge connection tracking,
+while retaining the same 12 modular symbols and keeping
+KVM *guest* virtio support out. Host KVM and guest virtio are separate roles.
+The read-only host inventory currently shows the libvirt `default` network
+active on bridge `virbr0`; a deployment must rediscover the bridge names
+instead of hard-coding that observation as a universal rule.
+VFIO passthrough and its SELinux/device policy need another profile if the
+actual workload requires them.
+The current local Portage snapshot offers `app-emulation/qemu`,
+`app-emulation/libvirt` and `sec-policy/selinux-virt`; no musl/strict SELinux
+libvirt installation has been completed in this project. Its `virt-network`
+USE dependency includes dnsmasq, ebtables and an iptables-or-nftables option.
+The VM's `gentooshit-firewall` service loads a policy containing
+`flush ruleset`: **do not reuse or reload that service on a libvirt host**,
+because it would erase libvirt-managed network rules. A host policy needs
+its own table and a reviewed interaction with libvirt's network backend.
+[`render-host-firewall.py`](../scripts/render-host-firewall.py) creates a
+separate `inet gentooshit_host` table scoped to explicitly named uplinks;
+it does not touch forwarding or other owners' tables. The
+[namespace packet trial](../artifacts/host-firewall-scope-20261026.md)
+checked IPv4/IPv6 management access, unauthorized drops, a simulated bridge
+input path and preservation of another forward hook over two reloads. It
+has not been installed on the real host. Real IPv4/IPv6 forwarding/NAT and
+management-access tests with libvirt are still required. A kernel
+config that passes `--host-kvm amd --require-nft-nat` proves only that the
+needed kernel facilities are available.
+
+| Hardware path | Kernel/Mesa candidate | libc and status |
+| --- | --- | --- |
+| Intel graphics | Select `graphics-intel-i915.fragment` **or** `graphics-intel-xe.fragment` by PCI ID; Mesa `VIDEO_CARDS="intel"`; check firmware | musl or glibc candidate; physical boot untested |
+| AMD GCN/RDNA graphics | `graphics-amd.fragment`; Mesa `VIDEO_CARDS="radeonsi"`; match `amdgpu` firmware to the ASIC | musl or glibc candidate; physical boot untested |
+| NVIDIA with open graphics | `graphics-nouveau.fragment`; Mesa `VIDEO_CARDS="nouveau nvk"` where the exact card supports NVK | musl or glibc candidate; card support/performance untested |
+| NVIDIA proprietary graphics | `graphics-nvidia-proprietary.fragment`; `x11-drivers/nvidia-drivers[wayland,modules]` on a glibc image; sign every out-of-tree module | **glibc required** by the current Gentoo ebuild; physical boot untested |
+
+These are selected profiles, not a universal `VIDEO_CARDS` value. Hybrid laptops need both
+their integrated GPU and discrete GPU paths, plus explicit output routing and suspend tests.
+Older AMD and Intel hardware may need other Mesa drivers. Mesa documents
+[Intel ANV firmware requirements](https://docs.mesa3d.org/drivers/anv.html),
+[the AMDGPU kernel family](https://docs.kernel.org/gpu/amdgpu/index.html), and
+[NVK's per-generation support](https://docs.mesa3d.org/drivers/nvk.html).
+
+The current Gentoo `nvidia-drivers-615.78.08` ebuild and
+[Gentoo package dependencies](https://packages.gentoo.org/packages/x11-drivers/nvidia-drivers/dependencies)
+require `sys-libs/glibc`. NVIDIA's open **kernel** module option inside that proprietary
+package does not remove its glibc userspace dependency. The open Nouveau/NVK path is a distinct
+driver stack. A physical NVIDIA machine therefore does not justify silently installing glibc
+into the musl fixture. The [Gentoo NVIDIA guide](https://wiki.gentoo.org/wiki/Nvidia-drivers)
+also describes the need to rebuild and sign external modules after kernel updates.
+
+`CONFIG_MODULE_SIG_FORCE=y` in the encrypted VM refuses unsigned modules. A proprietary NVIDIA
+path needs a controlled module-signing process for every driver update. The VM removes its
+autogenerated private *in-tree* module key after building. The VM's modalias
+blacklist is not a hardware profile: audit the modules
+required by the actual GPU, NIC, storage controller, input path, and firewall
+before restricting autoload on a physical host. A blacklist does not prevent
+direct insertion of a signed module; compile truly unwanted modules out and
+test a recovery boot before relying on that reduction.
+For external modules,
+`scripts/create-module-signing-key.sh` creates a separate RSA signing key under a private host
+state directory and refuses a repository path. This is a **test identity**; a physical host
+needs its own separately controlled signer and backup procedure. Keep its `.key` on the trusted
+build/signing host. Stage only the matching
+`.crt` as `certs/gentooshit_external_modules.pem` in the kernel source, then merge
+`config/hardware/external-module-trust.fragment` **after** the base/crypt fragments and run
+`make LLVM=1 olddefconfig`. Check that the resulting config has both
+`CONFIG_SYSTEM_TRUSTED_KEYS="certs/gentooshit_external_modules.pem"` and
+`CONFIG_MODVERSIONS=y`; inspect the certificate fingerprint before building. Rebuild and install
+the kernel and in-tree modules, verify their signatures, remove the generated in-tree private
+key, and boot the matching newly signed UKI. Give each physical-host kernel build a distinct
+release suffix; never replace the module tree of a running release in place. Merely copying the
+PEM into an already built kernel does not add trust.
+The [PAMD4 own-key UKI trial](../artifacts/modular-uki-luks-20261026.md)
+verified this distinction in the running encrypted VM. Its preserved source
+tree contained the public PEM, but `CONFIG_SYSTEM_TRUSTED_KEYS=""` kept it
+out of the runtime trust list. The kernel loaded its original build-signed
+R8169 module, while rejecting both an unsigned probe and a same-release
+probe signed by the separate, untrusted host key. That AMD profile should
+retain this smaller trust set; a proprietary-driver profile needs a new
+reviewed build with the external certificate explicitly embedded.
+`scripts/prepare-luks-source.sh --update-id ID --external-module-trust`
+provides a guarded source-VM build path using a distinct `-uID-strict`
+release. It refuses a preexisting target kernel or module tree and caps its
+build at two jobs. The previous release must remain installed. A unique
+release and two UKI entries still do not snapshot the mutable root or make
+old userspace dependencies reappear; test both versions with the actual
+driver and recovery environment before relying on rollback. A
+[source-VM clone run](../artifacts/versioned-kernel-modules-20261026.md)
+verified the new and old kernel/module pairs after separate boots, but not
+an encrypted physical-host update.
+
+Build an out-of-tree module for **that exact kernel source, configuration, and `Module.symvers`**, strip it first
+if stripping is required, and export the unsigned `.ko` to the signing host through a trusted
+path. Review the build and source before signing: the helper checks signatures and version
+metadata, not source provenance. Sign with
+`scripts/sign-external-module.sh --release KERNEL_RELEASE --reference TRUSTED_BUILD.ko --module UNSIGNED.ko --output SIGNED.ko --sign-file PATH_TO_KERNEL_SCRIPTS_SIGN_FILE`.
+It refuses to replace an output, checks key ownership/mode and key/cert match, compares
+the **full** `vermagic` against an in-tree module exported from the same trusted kernel build,
+and verifies the appended PKCS#7 signature against the pinned certificate before
+publishing. Install that exact signed file into the matching kernel's module tree, run
+`depmod -a KERNEL_RELEASE`, and test `modprobe` plus module removal in a disposable boot.
+`config/hardware/module-trust-probe/` provides a tiny no-device test module for this gate.
+In the disposable guest, copy that directory to a private location and run
+`make LLVM=1 -C /usr/src/linux M="$PWD" modules`; export its unsigned `.ko` and one in-tree
+`.ko` from the freshly built target kernel as the signer's `--module` and `--reference` inputs.
+Before installing the signed result, confirm the unsigned probe fails to load under
+`CONFIG_MODULE_SIG_FORCE=y`. Then import the signed result, load and remove it, and confirm a
+one-byte-modified copy is rejected. For strict SELinux, stage probe binaries under the
+target `/lib/modules/KERNEL_RELEASE/` tree and apply `restorecon` before invoking `insmod`;
+`kmod_t` cannot search a root home build directory labeled `user_home_t`. Remove the probe
+from the installed module tree and rerun `depmod` after testing.
+Do not put the host private key in the guest, encrypted disk, ESP, UKI, or repository. A
+kernel/driver update needs the rebuilt driver and new signed UKI released as one tested unit;
+the repo does not yet provide an atomic physical-host update or recovery mechanism.
+The source kernel also enables Clang KCFI; an NVIDIA module must compile and load against that
+exact kernel configuration. Disabling KCFI to make a driver load would change this project's
+security target and needs its own recorded rationale and test. The
+[kernel module-signing guide](https://docs.kernel.org/admin-guide/module-signing.html) requires
+signing after any stripping, protecting the private key, and distinguishing kernel releases or
+module versions when reusing a key. `CONFIG_MODVERSIONS` checks exported symbol versions; it
+does not prove that a proprietary module supports this kernel's Clang KCFI ABI.
+The disposable source-VM acceptance/rejection run is recorded in
+[the external module trust artifact](../artifacts/external-module-trust-20261026.md).
+The same trust anchor was also booted in an
+[own-key UKI/LUKS VM clone](../artifacts/secureboot-update-20261026.md), where
+the updated kernel accepted a host-signed module built from its synchronized
+source tree and refused unsigned or modified copies.
+
+## Boot trust and recovery on real firmware
+
+`scripts/enroll-secureboot-vars.sh` modifies an **OVMF file**, not motherboard UEFI variables.
+A physical machine needs a reviewed enrollment flow for its specific firmware: back up existing
+variables, understand Windows/option-ROM/firmware-update trust requirements, enroll its own PK,
+KEK, and db through an authenticated method, and verify Secure Boot plus SetupMode **after a real
+reboot**. Never copy the VM's test keys or its `OVMF_VARS.fd` to physical firmware. The signed
+UKI and LUKS construction can be adapted only after the storage and input path works from an
+independent rescue environment. Verify the full boot chain, unlock prompt, root mapping, swap,
+SSH host key, strict SELinux domains, GPU, audio, network, suspend, and recovery on that machine.
+An [own-key signed rescue VM trial](../artifacts/btrfs-signed-rescue-20261026.md)
+unlocked a LUKS test root and received the authenticated Btrfs stream, but its
+maintenance shell ran before SELinux policy loading and its target was plain
+Btrfs inside the outer encrypted disk. It is not evidence for a physical
+keyboard, nested-LUKS destination or standalone in-image backup verification.
+The original `@home` split removes user data from root snapshots, and the
+[Portage namespace trial](../artifacts/portage-home-namespace-20261026.md)
+hides its normal path during a package merge. Both still share one unlocked
+LUKS device. A [separate-key VM trial](../artifacts/btrfs-separate-keyed-home-20261026.md)
+now boots root with its own key while a second LUKS2 home remains closed.
+Its guarded Portage launcher runs with that mapper closed, and a distinct
+home key unlocks the labeled `@home` only when requested. The test passed
+open, close, incorrect-key and locked-home Portage checks under strict SELinux.
+Trusted root can bypass the launcher or read home while deliberately open.
+The [paired root and home backup trial](../artifacts/btrfs-keyed-full-restore-20261027.md)
+authenticates a current root stream, root header, own-key UKI and public
+certificates alongside the independently signed home stream and header. Its
+fresh LUKS2 recovery target uses new, distinct root and home keys. The trial
+records the restored VM boot result; it does not substitute for restoring a
+physical machine from independent media with its own Secure Boot signer.
+The trial's fixed virtio-device migration is not a physical installer;
+firmware, input, storage and recovery must be verified on each host.
+The VM keeps root SSH available with public keys to automate experiments. A physical host needs
+its own administration policy: test a confined admin login and local recovery path, then decide
+whether to disable direct root SSH or confine it to a dedicated management network. Do not copy
+the VM's authorized key or random test passwords into a physical image.
+
+QEMU user networking exposes only an explicitly forwarded loopback SSH port. The VM also loads
+[`nftables-vm.conf`](../config/firewall/nftables-vm.conf) with default-deny input; its only SSH source
+is QEMU's `10.0.2.2` gateway. This address cannot administer a real host. Before connecting a physical
+server to an untrusted network, choose its actual
+NICs, addresses, IPv4/IPv6 routing, and management network, then install and test a persistent
+default-deny ingress policy (for example with nftables) that admits only reviewed services.
+Keep the console and an independent recovery boot available while testing it. Include the
+required DHCP, IPv6 neighbor discovery/router advertisements, and ICMPv6 path MTU traffic
+where applicable, and verify both address
+families from a separate machine; an IPv4-only ruleset can leave IPv6 exposed. The VM fixture's
+`inet` table covers both families, but its QEMU gateway allow rule must be replaced with the
+actual management subnet and only the server's reviewed services before physical deployment.
+Render a candidate with every real uplink and an explicit management CIDR,
+for example:
+
+```sh
+scripts/render-host-firewall.py --uplink "$UPLINK" \
+  --ssh-source-v4 "$MGMT4_CIDR" > host.nft
+nft -c -f host.nft
+```
+
+Review the result before applying it from a recoverable local console. Add `--dhcp4`,
+`--dhcp6` or `--ipv6-ra` only if the host actually needs those inbound
+messages. The rendered policy does not filter an omitted interface or
+override another table's rejection. Never use documentation addresses as
+real management CIDRs. A source CIDR is not an identity check: retain SSH
+public-key authentication and test the management network's anti-spoofing
+controls.
+
+A host update needs a staged signed-UKI replacement with a tested fallback, encrypted-root
+backup, and a LUKS header backup held separately from the unlock secret. A
+[separate encrypted VM clone](../artifacts/uki-ab-trial-20261026.md) tested
+two signed UKI slots, UEFI BootNext trial, promotion, and rollback with the
+same kernel payload. A later [cross-version encrypted clone](../artifacts/uki-cross-version-20261026.md)
+booted a distinct module-free VM kernel from B, returned to the old A kernel
+after a one-shot trial, promoted B, then restored A as the default.
+An [integrated modular clone](../artifacts/modular-uki-luks-20261026.md)
+repeated trial, promotion and rollback with the 13 signed PAMD4 modules and
+an independently signed UKI; both the new B and old A releases booted.
+Physical firmware behavior, application-consistent userspace rollback, automatic hang recovery,
+and anti-rollback remain untested. See [12-secureboot-luks.md](12-secureboot-luks.md)
+for exact claims and limits.

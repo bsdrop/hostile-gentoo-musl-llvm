@@ -3,7 +3,43 @@
 post_src_prepare() {
     if [[ ${CATEGORY}/${PN} == sys-apps/net-tools ]]; then
         einfo "E17: disabling ROSE (HAVE_AFROSE/HAVE_HWROSE) — kernel lacks linux/rose.h"
+        [[ -f config.in ]] || die "E17: net-tools config.in is missing"
         sed -i -e "/^bool.* HAVE_AFROSE /s:[yn]\$:n:" \
-               -e "/^bool.* HAVE_HWROSE /s:[yn]\$:n:" config.in || true
+               -e "/^bool.* HAVE_HWROSE /s:[yn]\$:n:" config.in || die "E17: ROSE edit failed"
+        grep -Eq '^bool.* HAVE_AFROSE n$' config.in || die "E17: HAVE_AFROSE is still enabled"
+        grep -Eq '^bool.* HAVE_HWROSE n$' config.in || die "E17: HAVE_HWROSE is still enabled"
     fi
+}
+
+# Portage can leave merged files with its temporary build label after the
+# system has entered SELinux enforcing mode. Fix only this package's recorded
+# paths after its files are installed; the policy decides their final types.
+post_pkg_postinst() {
+    [[ ${ROOT:-/} == / && ${EROOT:-/} == / ]] || return 0
+    command -v getenforce >/dev/null || return 0
+    local mode files dirs listing path
+    mode=$(getenforce) || die "Cannot inspect SELinux state after ${CATEGORY}/${PF}"
+    case $mode in
+        Disabled) return 0 ;;
+        Enforcing|Permissive) ;;
+        *) die "Unexpected SELinux state after ${CATEGORY}/${PF}: $mode" ;;
+    esac
+    command -v qlist >/dev/null || die "gentoolkit qlist is required for SELinux post-merge relabeling"
+    command -v restorecon >/dev/null || die "restorecon is required for SELinux post-merge relabeling"
+    local contents="/var/db/pkg/${CATEGORY}/${PF}/CONTENTS"
+    [[ -f $contents && ! -L $contents ]] || die "Missing installed manifest for ${CATEGORY}/${PF}"
+    files=$(qlist -q "${CATEGORY}/${PF}") || die "Cannot list installed files for ${CATEGORY}/${PF}"
+    dirs=$(qlist -q -d "${CATEGORY}/${PF}") || die "Cannot list installed directories for ${CATEGORY}/${PF}"
+    if [[ -z $files && -z $dirs ]]; then
+        [[ ! -s $contents ]] || die "Nonempty installed manifest but no paths for ${CATEGORY}/${PF}"
+        return 0  # Empty CONTENTS is normal for many virtual packages.
+    fi
+    listing="$files"$'\n'"$dirs"
+    einfo "SELinux post-merge labels: ${CATEGORY}/${PF}"
+    while IFS= read -r path; do
+        [[ -n $path ]] || continue
+        [[ $path == /* ]] || die "Non-absolute installed path for ${CATEGORY}/${PF}"
+        [[ -e $path || -L $path ]] || continue
+        restorecon -v "$path" || die "Cannot relabel installed path: $path"
+    done <<< "$listing"
 }

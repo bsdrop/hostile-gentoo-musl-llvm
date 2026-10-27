@@ -1,0 +1,7 @@
+# Historical KDE attempt: keep these test exceptions out of the no-X11 base.
+# FEATURES=test forces test USE across Qt6/KDE and causes REQUIRED_USE conflicts.
+dev-qt/*           notest.conf
+kde-frameworks/*   notest.conf
+kde-plasma/*       notest.conf
+kde-apps/*         notest.conf
+kde-misc/*         notest.conf

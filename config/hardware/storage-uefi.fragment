@@ -1,0 +1,15 @@
+# Candidate for a physical x86_64 UEFI machine. Merge after kernel-base and
+# hardware-specific graphics fragment; validate on the exact target hardware.
+# Root media and keyboard must work in the LUKS initramfs before sealing boot.
+CONFIG_BLK_DEV_NVME=y
+CONFIG_NVME_CORE=y
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_SATA_AHCI=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PCI=y
+CONFIG_USB_STORAGE=y
+CONFIG_HID_GENERIC=y
+CONFIG_USB_HID=y
+CONFIG_KEYBOARD_ATKBD=y
+CONFIG_DRM_SIMPLEDRM=y

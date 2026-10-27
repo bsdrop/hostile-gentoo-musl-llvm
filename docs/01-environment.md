@@ -11,39 +11,44 @@ daily use. Running a destructive install (partitioning, `mkfs`) against those di
 destroyed a real system.
 
 The install was therefore run inside a fresh QEMU/KVM guest: a 60 GiB qcow2 disk, 8 vCPU, 16 GiB RAM,
-UEFI (OVMF), and virtio devices. The host is not modified.
+UEFI (OVMF), and virtio devices. The guest disk is a file under `qemu-run/`; host disks are not passed
+through. The full current setup procedure is in [09-reproduce.md](09-reproduce.md).
 
 ## Two launchers
 
 - `scripts/launch-vm.sh` boots the live ISO by direct kernel boot (`-kernel` and `-initrd` extracted
   from the ISO) with `console=ttyS0`, so the live environment is reachable on a serial socket. It also
-  shares the host directory over 9p (`hostshare`) to reach the stage3 tarball. Use this to enter the
-  installer or chroot.
+  shares only the install inputs read-only over 9p (`hostshare`): `config/`, `scripts/`, stage3, and the
+  public SSH key. Mount it in the live guest at `/mnt/hostshare` before running the installer.
 - `scripts/launch-disk.sh` boots the installed system from disk (OVMF → `/boot/EFI/BOOT/BOOTX64.EFI` →
-  GRUB). No ISO, no `-kernel`. This is the normal post-install boot.
+  GRUB). No ISO, no `-kernel`. Both launchers attach `virtio-vga` as the sole display adapter so
+  DRM/Wayland tests see the intended GPU and an optional GTK window shows that adapter. This is the
+  normal post-install boot.
 
 A `reboot` inside the disk-booted guest returns through GRUB (QEMU resets and boots the disk again),
 so reboot persistence can be tested.
 
 ## Reaching the guest
 
-- SSH: host `127.0.0.1:2224` → guest `:22` (user `root`, password `gentooqa`). Wrapper: `scripts/gssh
-  'cmd'`. The installed system regenerated its host keys, so the wrapper clears its `known_hosts` when
-  the key changes. SSH is multiplexed, so a build can be followed with `tail -f` while other commands
-  run.
-- Serial console: QEMU exposes it on the unix socket `serial.sock`. Before sshd exists, `scripts/vmctl.py`
-  holds the connection (logs to `serial.log`, sends commands through a FIFO). After sshd is up, capture
-  boot output with `socat -u UNIX-CONNECT:serial.sock CREATE:serial-disk.log`.
-- QMP monitor: `qmp.sock`. Clean shutdown for snapshots:
-  `printf '{"execute":"qmp_capabilities"}\n{"execute":"quit"}\n' | socat - UNIX-CONNECT:qmp.sock`.
-  `ssh ... poweroff` does not work for shutdown because the installed system has no acpid, so ACPI
-  power-down is ignored.
+- SSH: host `127.0.0.1:2224` → guest `:22` (user `root`, public-key authentication). Wrapper:
+  `scripts/gssh 'cmd'`. First read the guest's Ed25519 host-key fingerprint from the separate
+  serial console and run `scripts/pin-guest-hostkey.sh --fingerprint SHA256:...` with that value.
+  The wrapper then checks only the pinned key in `qemu-run/guest_known_hosts`; a changed key after
+  a reinstall needs deliberate review and removal of the old entry before repinning.
+- Serial console: QEMU exposes `qemu-run/serial.sock`. Before sshd exists, `scripts/vmctl.py` logs to
+  `qemu-run/serial.log` and sends commands through `qemu-run/vmctl.cmd`. After sshd is up, capture boot
+  output with `socat -u UNIX-CONNECT:qemu-run/serial.sock CREATE:qemu-run/serial-disk.log`.
+- QMP monitor: `qemu-run/qmp.sock`. Power off **inside the guest** with `scripts/gssh poweroff` (or
+  `poweroff` on serial) and wait for QEMU to exit before taking a snapshot. QMP `quit` stops QEMU
+  immediately and is only an emergency stop; it does not give the guest a clean filesystem shutdown.
+  The QMP `system_powerdown` ACPI event needs an in-guest handler such as acpid.
 
 ## Following a build
 
-```
-scripts/gssh 'tail -f /root/ai-run/checkpoints/<name>.log'
-```
+During installation, watch `/mnt/gentoo/var/log/hostile-install.log` from the live guest. After a
+successful disk boot, use `scripts/gssh 'tail -n 80 /var/log/hostile-install.log'`. Individual package
+build logs are in `/var/log/portage/` on the installed filesystem. Historical checkpoint logs remain
+under `artifacts/checkpoints/` in this repository.
 
 ## Snapshots
 
@@ -56,5 +61,5 @@ qemu-img snapshot -l <disk>.qcow2
 
 ## Host tools
 
-`qemu-system-x86_64` 11, `qemu-img`, `sshpass`, `socat`, `jq`. `/dev/kvm` is world-readable and
+`qemu-system-x86_64` 11, `qemu-img`, `bsdtar`, `socat`, OpenSSH. `/dev/kvm` is world-readable and
 writable on this host, so KVM works without group changes.

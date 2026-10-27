@@ -1,0 +1,4 @@
+# Disposable QEMU virtio guest only. Use after virtio-minimal-modules.fragment.
+# This disables the module loader itself; physical GPU/NIC profiles need their
+# own kernel configuration and often require signed loadable modules.
+CONFIG_MODULES=n

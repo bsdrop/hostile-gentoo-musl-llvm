@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# Apply the checked-in policy in one nftables transaction. Gentoo's stock
+# nftables service clears rules before loading and again when stopped.
+description="Load the reviewed gentooshit nftables policy"
+extra_started_commands="reload"
+
+depend() {
+    need localmount
+    before net
+}
+
+load_policy() {
+    ebegin "Loading /etc/nftables.conf"
+    /usr/sbin/nft -f /etc/nftables.conf
+    eend $?
+}
+
+start() { load_policy; }
+reload() { load_policy; }
+stop() {
+    einfo "Firewall rules stay loaded; use nft explicitly to replace them"
+    return 0
+}

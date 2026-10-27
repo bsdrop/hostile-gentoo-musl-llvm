@@ -1,0 +1,8 @@
+# Optional physical LUKS root on Btrfs. Keep built in for early root mount.
+# The current VM UKI/LUKS fixture remains ext4; do not merge this there.
+CONFIG_BTRFS_FS=y
+CONFIG_BTRFS_FS_POSIX_ACL=y
+CONFIG_BTRFS_FS_RUN_SANITY_TESTS=n
+CONFIG_BTRFS_DEBUG=n
+CONFIG_BTRFS_ASSERT=n
+CONFIG_BTRFS_EXPERIMENTAL=n

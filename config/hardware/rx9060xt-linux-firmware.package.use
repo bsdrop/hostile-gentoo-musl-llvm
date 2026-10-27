@@ -1,0 +1,4 @@
+# Physical 1002:7590 candidate only. savedconfig reads the 14-path manifest.
+# Keep GPU files plain for PAMD4 (CONFIG_FW_LOADER_COMPRESS=n). The ebuild's
+# separate AMD microcode initramfs must not create an unreviewed ESP file.
+sys-kernel/linux-firmware savedconfig redistributable -initramfs -compress-xz -compress-zstd -deduplicate

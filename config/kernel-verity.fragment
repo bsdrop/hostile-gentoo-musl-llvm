@@ -1,0 +1,7 @@
+# Rescue-only block authentication for the signed off-device send stream.
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_BUFIO=y
+CONFIG_DM_VERITY=y
+# The Ed25519 metadata and this verifier are embedded in the signed UKI.
+CONFIG_DM_VERITY_VERIFY_ROOTHASH_SIG=n
+CONFIG_DM_VERITY_FEC=n

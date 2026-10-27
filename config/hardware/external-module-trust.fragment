@@ -1,0 +1,7 @@
+# Optional physical-host profile for out-of-tree modules (for example NVIDIA).
+# Stage ONLY the public X.509 PEM at this path in the kernel source tree.
+# Keep the corresponding private key outside the guest and image.
+CONFIG_SYSTEM_TRUSTED_KEYS="certs/gentooshit_external_modules.pem"
+# A reused external signing key must not make modules from another build fit
+# solely because CONFIG_LOCALVERSION was reused.
+CONFIG_MODVERSIONS=y

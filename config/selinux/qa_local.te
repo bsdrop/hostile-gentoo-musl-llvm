@@ -1,14 +1,16 @@
 module qa_local 1.0;
 
-# Local SELinux policy module for the hostile Gentoo images. It grants the few
-# service denials that appear when SELinux is switched to enforcing on this
-# OpenRC + musl/glibc setup, so the system boots enforcing with no AVCs.
+# Historical local SELinux policy module from the earlier Gentoo images.
+# Its service permissions require review against AVCs from the current guest.
+# setup-enforcing.sh does not load this module unless explicitly requested.
 #
 # Generated with: ausearch -m AVC | audit2allow -M qa_local
 # Build + load:   checkmodule -M -m -o qa_local.mod qa_local.te
 #                 semodule_package -o qa_local.pp -m qa_local.mod
 #                 semodule -i qa_local.pp
-# (or simply re-run audit2allow -M qa_local on the target.)
+# Do not install rules generated directly from AVC logs. Inspect each denial,
+# fix mislabeled files or service configuration first, and grant only permissions
+# that remain necessary on the current guest.
 
 require {
 	type systemd_tmpfiles_t;

@@ -8,7 +8,6 @@
 CONFIG_LTO_CLANG=y
 CONFIG_LTO_CLANG_THIN=y
 CONFIG_CFI=y
-CONFIG_CFI_CLANG=y  # (pre-7.1 alias; 7.1 uses CONFIG_CFI)
 CONFIG_CFI_PERMISSIVE=n
 
 # --- register / stack hardening ---
@@ -21,6 +20,9 @@ CONFIG_VMAP_STACK=y
 # --- lockdown LSM (cmdline already lists lockdown in CONFIG_LSM; enable the module) ---
 CONFIG_SECURITY_LOCKDOWN_LSM=y
 CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
+# These stack with SELinux; verify the active /sys/kernel/security/lsm list.
+CONFIG_SECURITY_LANDLOCK=y
+CONFIG_SECURITY_YAMA=y
 # mode chosen at boot via lockdown= (integrity by default; can use confidentiality)
 
 # --- memory allocator / list hardening (KSPP) ---
@@ -50,5 +52,26 @@ CONFIG_PROC_KCORE=n
 CONFIG_HARDENED_USERCOPY=y
 CONFIG_FORTIFY_SOURCE=y
 
-# --- module signing off-topic here; keep modules but restrict ---
+# --- remove development/debug execution paths from production kernels ---
+# A separate rescue medium handles recovery; kexec must not bypass the signed
+# UKI handoff. Kprobes, ftrace and debugfs are not needed by this image.
+CONFIG_KEXEC=n
+CONFIG_KEXEC_FILE=n
+CONFIG_CRASH_DUMP=n
+CONFIG_KPROBES=n
+CONFIG_FTRACE=n
+CONFIG_DEBUG_FS=n
+# nftables remains available without exposing the eBPF syscall or JIT.
+CONFIG_BPF_SYSCALL=n
+CONFIG_BPF_JIT=n
+CONFIG_USERFAULTFD=n
+# Preserve useful crash symbols and DEBUG_WX while dropping detailed symbol
+# tables, USB traffic capture, and debug bookkeeping in production profiles.
+CONFIG_KALLSYMS_ALL=n
+CONFIG_USB_MON=n
+CONFIG_DEBUG_DEVRES=n
+CONFIG_DEBUG_MISC=n
+CONFIG_DEBUG_STACK_USAGE=n
+
+# --- no signing key is managed here; boot-critical devices are built in ---
 CONFIG_MODULE_SIG=n
