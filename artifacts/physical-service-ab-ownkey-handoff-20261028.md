@@ -73,9 +73,14 @@ manifests, the exact physical module-path list, command-line reference and
 the **new** public PK/KEK/db certificates. The ISO has no Python bytecode or
 unlisted directories; `xorriso -r` reports its files as root-owned, and its
 internal `SHA256SUMS` digest is
-`fb010965ee9af236a0d5470e9ad3e63f7d78f6591738b411ef346804910f9751`.
+`9e4fc852f9bcad9cadce23804eff75bdccf6d0da4fc137df26ee29dfbb6e9a9a`.
 The complete ISO SHA-256 is
-`ff5365ede7ab2f9c4249681e79da588108f82ef8d5e39d8e58ae651d1db9ce2e`.
+`ceb9d8b9b61fc987014dcd25c3fae8c658a6adf9a04d85bbfccd25ae92e48835`.
+This replaces the unbooted first ISO (SHA-256
+`ff5365ede7ab2f9c4249681e79da588108f82ef8d5e39d8e58ae651d1db9ce2e`)
+after the ESP verifier began rejecting duplicate malformed UEFI headers.
+The replacement was extracted and all 16 files were compared byte-for-byte
+with the staged bundle; its internal checksums passed.
 The launch script pins that hash and attaches the ISO as a CD-ROM. The guest
 must still hash the entire read-only CD-ROM **before** mounting or executing
 it, using that host-retained digest; its runner takes the independently

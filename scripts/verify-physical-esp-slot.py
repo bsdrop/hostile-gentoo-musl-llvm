@@ -191,6 +191,10 @@ def check_boot_state(state: str, partuuid: str, partition: str,
             raise EspError(f"missing or duplicate {label}")
         return matches[0]
 
+    for label in ("BootCurrent", "BootOrder"):
+        if len(re.findall(rf"^{label}:", state,
+                          re.MULTILINE | re.IGNORECASE)) != 1:
+            raise EspError(f"missing or duplicate {label}")
     if re.search(r"^BootNext:", state, re.MULTILINE | re.IGNORECASE):
         raise EspError("pending BootNext must be cleared before verification")
     current = one(r"^BootCurrent: ([0-9a-f]{4})$", "BootCurrent").upper()

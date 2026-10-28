@@ -80,6 +80,8 @@ class EspSlotTests(unittest.TestCase):
             state().replace("BootOrder: 0001,0002", "BootOrder: 0002,0001"),
             state().replace("BootOrder: 0001,0002", "BootOrder: 0001,0002,0002"),
             state().replace("BootCurrent: 0001", "BootCurrent: 0002"),
+            state() + "BootCurrent: invalid\n",
+            state() + "BootOrder: invalid\n",
             state().replace("Boot0002*", "Boot0002 "),
             state() + "BootNext: 0002\n",
             state().replace("Boot0002*", "Boot0003*"),
