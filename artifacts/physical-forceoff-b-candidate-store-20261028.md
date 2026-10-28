@@ -264,8 +264,14 @@ mode-`0400` `root.ext4` and `root.hash`: the large image reflinks the new B
 candidate, while the tree is an independent bytewise copy with fs-verity
 measurement `7e7d413687b5182d9a7729702a1620dafc984aba2f7f18e142017cf36abbce32`.
 The bundle is `ro=true`; two full cold reads of its tree and the new A
-auditor's manifest, storage and fs-verity preflight passed. Its two complete
-32 GiB host audit passes and an A live boot remain pending.
+auditor's manifest, storage and fs-verity preflight passed. The full A host
+audit then exited 0 with an empty error log and an owner-only JSON report,
+SHA-256
+`e8ea0f79ec4f77c925e83f5b2b82a6d5fb8d79674d39333cf78a688bbc554ff9`.
+It records two complete 32 GiB SHA-256 and dm-verity passes, the pinned A
+manifest, data/tree SHA-256, root hash and tree fs-verity measurement. The
+bundle remained `ro=true`. **A has not been signed or booted from this
+result yet.**
 
 ### Prepared postcopy and live gates
 
