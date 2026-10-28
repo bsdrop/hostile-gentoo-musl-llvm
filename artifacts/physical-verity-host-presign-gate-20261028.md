@@ -79,6 +79,16 @@ audit bundle; no output UKI was created. The complete Python suite passed
 168 tests, `check-repo.py` passed, and the README AI disclaimer digest stayed
 `70a7138139d95c96d4748134fc4ca100497e7ac97facaf142bf9194d2a573c12`.
 
+A further host negative control reflinked only the five files into a
+disposable encrypted Btrfs subvolume, flipped one byte of the copied module
+tar at offset 1024, then made a private read-only snapshot. The altered tar
+had SHA-256
+`cff90b2d8e5f728843c036a48d53a11c26b56c6c289e04098e8e2b24e3658334`.
+The final `python3 -I` host auditor exited 1 with `module archive differs
+from independently reviewed tar` and wrote no success report. Both
+disposable negative-control subvolumes and their reflinked files were
+removed afterward; the original sealed five-file bundle remained `ro=true`.
+
 This is a fixed trial with pinned old/new roots, manifest, module archive
 and parser sources. It does not certify source or compiler provenance,
 approve a new production signature, test physical Intel/AMD/NVIDIA hosts,
