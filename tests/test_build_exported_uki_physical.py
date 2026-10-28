@@ -274,6 +274,23 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertIn("independently reviewed A manifest", result.stderr)
         self.assertFalse(self.output.exists())
 
+    def test_forceoff_a_bootstrap_requires_new_manifest_and_a_audit(self):
+        profile = ("--physical-forceoff-a-bootstrap", "--verity-manifest", "/missing",
+                   "--verity-manifest-sha256",
+                   "8bebe206b93fa50d011fb718daf29afc887dcf580fd31463aa8850b866941d28",
+                   "--verity-slot", "A", "--verity-image-uuid",
+                   "dab50f26-7014-4a96-8ae2-310b0552af8e")
+        result = self.run_builder(extra=profile)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("sealed identical-content host audit", result.stderr)
+        self.assertFalse(self.output.exists())
+        old = list(profile)
+        old[4] = "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3"
+        result = self.run_builder(extra=old)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("independently reviewed A manifest", result.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_physical_audit_inputs_are_rejected_without_service_profile(self):
         result = self.run_builder(extra=("--physical-audit-bundle", "/missing/bundle"))
         self.assertEqual(result.returncode, 2)
