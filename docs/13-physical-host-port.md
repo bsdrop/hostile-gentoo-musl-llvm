@@ -412,6 +412,13 @@ A matching signed A/B release and physical boot remain separate acceptance
 steps. The trial also exposed a module-file mode issue under `umask 077`:
 normalize only public installed modules and indexes to `0644` and their
 directories to `0755`, then verify signatures and modes before release.
+From the candidate guest, run
+[`normalize-module-tree-modes.py`](../scripts/normalize-module-tree-modes.py)
+with the release and exact module-path allowlist, first with `--apply` and
+then without it. The helper inventories the entire release tree before
+changing any mode and refuses an unexpected private file or symlink. Run
+the module-signature verifier again afterward. The private signing key
+belongs in the build tree and must never be made public by this step.
 The optional
 [`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
 requests the 70 other Ethernet vendor menus found enabled in the PAMD2
