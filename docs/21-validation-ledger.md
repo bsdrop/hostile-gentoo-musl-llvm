@@ -92,8 +92,13 @@ This is the archived map of VM experiments and their evidence. It records what w
   [A/B handoff trial](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)
   sealed an A recovery image with the same verified root bytes and signed an
   A-specific UKI under a fresh own-key db. Its independent postcopy check and
-  signature-tamper rejection passed. The new-key B signature, A boot and
-  physical-host recovery remain unverified.
+  signature-tamper rejection passed; that VM later booted both slots and
+  recovered A after a signature-rejected B. The newer
+  [force-off candidate](../artifacts/physical-forceoff-b-candidate-store-20261028.md)
+  repeated the full host audits with a clean kernel and distinct test keys.
+  Its [A/B VM trial](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)
+  passed B default, A one-shot/default and signature-rejected B to A
+  recovery live gates. Physical-host boot remains unverified.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](07-exceptions.md).
