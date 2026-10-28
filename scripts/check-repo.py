@@ -307,8 +307,13 @@ def main() -> int:
              "--require-disabled", "CONFIG_INTEL_IOMMU", *extra],
             capture_output=True, text=True,
         )
-        if gate.returncode:
-            problems.append(f"artifacts/kernel-configs/{config_name}: {gate.stdout.strip() or gate.stderr.strip()}")
+        # These archived builds resolved force-unload=y before the hardening
+        # rule changed. Keep their bytes as evidence, and require the current
+        # release gate to reject them for exactly that known reason.
+        expected = ["FAIL CONFIG_MODULE_FORCE_UNLOAD: expected n, found y"]
+        if gate.returncode != 1 or gate.stdout.splitlines() != expected:
+            problems.append(f"artifacts/kernel-configs/{config_name}: unexpected gate result: "
+                            f"{gate.stdout.strip() or gate.stderr.strip()}")
     module_paths = [line.split("#", 1)[0].strip() for line in
                     (ROOT / "config/hardware/physical-amd-r8169-modules.paths").read_text().splitlines()]
     module_paths = [line for line in module_paths if line]

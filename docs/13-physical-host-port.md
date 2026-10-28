@@ -390,10 +390,14 @@ for future VM networking. The resolved preview reduced `=m` symbols from
 reduction is specific to the inventoried machine and its current workloads.
 The generic hardened fragment now also requests
 `CONFIG_MODULE_FORCE_LOAD=n` and `CONFIG_MODULE_FORCE_UNLOAD=n` for the next
-kernel build; normal signed-module unloading remains available. The current
+kernel build; normal signed-module unloading remains available. The physical
+kernel config gate now requires both disabled in every module-capable
+candidate and requires normal `CONFIG_MODULE_UNLOAD=y`. The current
 PAMD4HVZ export still resolves `CONFIG_MODULE_FORCE_UNLOAD=y`, so this change
 has **not** passed a rebuilt-kernel or boot gate and must not be credited to
-the current A/B trial. Check the next resolved `.config` before signing it.
+the current A/B trial. Archived resolved configs are retained byte-for-byte;
+the repository check confirms that the new gate rejects them for this exact
+reason. Check the next resolved `.config` before signing it.
 The optional
 [`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
 requests the 70 other Ethernet vendor menus found enabled in the PAMD2

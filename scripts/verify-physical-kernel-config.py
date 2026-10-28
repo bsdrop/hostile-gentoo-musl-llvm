@@ -237,6 +237,12 @@ def check_config(values: dict[str, str], storage: str, inputs: list[str],
 
     modules = values.get("CONFIG_MODULES", "absent")
     if modules == "y":
+        # Forced insertion bypasses version/signature checks; forced removal
+        # can tear down a module while references are still live. Ordinary
+        # signed-module loading and unloading remain available.
+        require("CONFIG_MODULE_FORCE_LOAD", "n")
+        require("CONFIG_MODULE_FORCE_UNLOAD", "n")
+        require("CONFIG_MODULE_UNLOAD", "y")
         for symbol in ("CONFIG_MODULE_SIG", "CONFIG_MODULE_SIG_ALL",
                        "CONFIG_MODULE_SIG_FORCE", "CONFIG_MODULE_SIG_SHA256"):
             require(symbol, "y")

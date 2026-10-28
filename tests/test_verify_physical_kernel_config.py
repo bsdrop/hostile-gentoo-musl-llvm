@@ -27,8 +27,17 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.config = Path(self.temp.name) / "resolved.config"
         self.allow = Path(self.temp.name) / "modules.allow"
-        self.config.write_bytes(BASE.read_bytes())
+        self.write_next_candidate(BASE)
         self.allow.write_bytes(ALLOW.read_bytes())
+
+    def write_next_candidate(self, snapshot: Path):
+        # Archived resolved configs predate the new force-unload policy. This
+        # edit is a test fixture, not evidence of a rebuilt kernel.
+        content = snapshot.read_text()
+        self.assertEqual(content.count("CONFIG_MODULE_FORCE_UNLOAD=y"), 1)
+        self.config.write_text(content.replace(
+            "CONFIG_MODULE_FORCE_UNLOAD=y",
+            "# CONFIG_MODULE_FORCE_UNLOAD is not set", 1))
 
     def replace_config(self, old: str, new: str):
         content = self.config.read_text()
@@ -86,7 +95,7 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
         candidate = MODULE.read_config(HOST_VERITY)
         self.assertNotEqual(candidate["CONFIG_LOCALVERSION"],
                             original["CONFIG_LOCALVERSION"])
-        self.config.write_bytes(HOST_VERITY.read_bytes())
+        self.write_next_candidate(HOST_VERITY)
         result = self.gate("amd", physical_only=True, verified_root_backing="files")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         wrong_root = self.gate("amd", physical_only=True,
@@ -96,13 +105,13 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
                       wrong_root.stdout)
 
     def test_zstd_firmware_profile_resolves_without_other_drivers(self):
-        self.config.write_bytes(HOST_VERITY.read_bytes())
+        self.write_next_candidate(HOST_VERITY)
         old = self.gate("amd", physical_only=True,
                         verified_root_backing="files", firmware_zstd_only=True)
         self.assertEqual(old.returncode, 1)
         self.assertIn("CONFIG_FW_LOADER_COMPRESS: expected y", old.stdout)
 
-        self.config.write_bytes(HOST_VERITY_ZSTD.read_bytes())
+        self.write_next_candidate(HOST_VERITY_ZSTD)
         new = self.gate("amd", physical_only=True,
                         verified_root_backing="files", firmware_zstd_only=True)
         self.assertEqual(new.returncode, 0, new.stdout + new.stderr)
@@ -129,12 +138,26 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
         self.assertEqual(self.gate("amd", host_kvm="intel").returncode, 0)
 
     def test_physical_only_rejects_virtio_display(self):
-        self.config.write_bytes(HOST_ONLY.read_bytes())
+        self.write_next_candidate(HOST_ONLY)
         self.assertEqual(self.gate("amd", physical_only=True).returncode, 0)
         self.replace_config("# CONFIG_DRM_VIRTIO_GPU is not set", "CONFIG_DRM_VIRTIO_GPU=y")
         result = self.gate("amd", physical_only=True)
         self.assertEqual(result.returncode, 1)
         self.assertIn("CONFIG_DRM_VIRTIO_GPU: guest-only feature", result.stdout)
+
+    def test_forced_module_operations_rejected_in_archived_build(self):
+        self.config.write_bytes(HOST_VERITY_ZSTD.read_bytes())
+        old = self.gate("amd", physical_only=True,
+                        verified_root_backing="files", firmware_zstd_only=True)
+        self.assertEqual(old.returncode, 1)
+        self.assertIn("CONFIG_MODULE_FORCE_UNLOAD: expected n, found y", old.stdout)
+        self.write_next_candidate(HOST_VERITY_ZSTD)
+        self.replace_config("# CONFIG_MODULE_FORCE_LOAD is not set",
+                            "CONFIG_MODULE_FORCE_LOAD=y")
+        forced_load = self.gate("amd", physical_only=True,
+                                verified_root_backing="files", firmware_zstd_only=True)
+        self.assertEqual(forced_load.returncode, 1)
+        self.assertIn("CONFIG_MODULE_FORCE_LOAD: expected n, found y", forced_load.stdout)
 
 
 if __name__ == "__main__":
