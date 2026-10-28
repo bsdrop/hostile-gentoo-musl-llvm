@@ -90,18 +90,21 @@ the original binary key and source disk slots 0–2 remain intact.
 
 ## Pending acceptance evidence
 
-- The current complete B host audit must finish, then the B signer must
-  repeat its mandatory host audit and issue a B UKI under the **same new db**.
-- Verify B with the independent postcopy gate. Publish new-key B as both
-  `B.efi` and removable fallback, publish A as `A.efi`, then inspect the
-  stopped ESP and boot B under the new varstore before changing UEFI order.
+- The final-code complete B host audit passed; the B signer must finish its
+  own mandatory repeat and issue a B UKI under the **same new db**.
+- Verify B with the independent postcopy gate. Once both UKIs pass, unlink
+  the disposable PK/KEK/db **private** keys from host tmpfs before boot;
+  keep the reviewed public certificates for firmware and PE verification.
+  Publish new-key B as both `B.efi` and removable fallback, then A as
+  `A.efi`. Inspect the stopped ESP and boot B under the new varstore before
+  changing UEFI order.
 - Establish explicit B and A Boot#### entries on the exact ESP GPT partition.
   Trial A through one-shot BootNext while B remains the default/fallback;
   run the live A dm-verity, own-key, SELinux, state and module gate before
   promoting it. Reboot the promoted A and test a failed one-shot B attempt
   returning to A after an operator or watchdog reset.
 - Verify postboot OVMF, ESP and LUKS state, remove only the clone's temporary
-  keyslot and delete private trial signing material from tmpfs.
+  LUKS keyslot and unlink the printable trial unlock secret from tmpfs.
 
 No A boot, B new-key signature, automatic rollback or real physical-host
 result is claimed by this pre-publish record.
