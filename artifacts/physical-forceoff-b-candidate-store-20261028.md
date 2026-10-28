@@ -37,8 +37,8 @@ The new store was formatted inside a disposable Gentoo VM with AES-XTS-512
 LUKS2 and Argon2id. Its distinct 64-byte test passphrase exists only in
 owner-only host tmpfs while trials continue. No private key or passphrase is
 in the candidate, manifest, repository, or VM disk. The store currently has
-`@physical-service-B` (`ro=true`), writable `@verity-state-v1`, and writable
-`@swap`. The B image and tree are owner-only `0600` files labeled
+`@physical-service-B` and `@physical-service-A` (`ro=true`), writable
+`@verity-state-v1`, and writable `@swap`. The B image and tree are owner-only `0600` files labeled
 `system_u:object_r:lvm_var_lib_t`; the B subvolume is `0700` and
 `system_u:object_r:mnt_t`.
 
@@ -214,9 +214,13 @@ and 1,001 members. The complete A bootstrap initrd gate accepted its own
 manifest, storage UUIDs and the same verity root hash. The six-file
 **unsigned** A export SHA256SUMS digest is
 `31d7a733fe0d065ff473ceea44305e640fd0b0a26c120e9c914a88f6caf2a1c7`.
-The encrypted store does not yet contain a new A subvolume, and no A UKI
-has been signed or booted. This is preparation for establishing a genuinely
-booted known-good A, not evidence that recovery already works.
+The encrypted store now has `@physical-service-A`, made as a read-only
+snapshot of its sealed B subvolume. A has exactly two owner-only `0600`
+files, retains the `system_u:object_r:mnt_t` subvolume and
+`lvm_var_lib_t` file labels, and its tree SHA-256 matches the A manifest.
+The guest was strict Enforcing with zero lost audit records and shut down
+cleanly after closing the LUKS mapper. No A UKI has been signed or booted;
+the snapshot alone is not a known-good recovery baseline.
 
 The new [A host auditor](../scripts/audit-physical-forceoff-a-bootstrap-presign.py)
 and `--physical-forceoff-a-bootstrap` signer route are separate from the
@@ -226,4 +230,4 @@ candidate, while the tree is an independent bytewise copy with fs-verity
 measurement `7e7d413687b5182d9a7729702a1620dafc984aba2f7f18e142017cf36abbce32`.
 The bundle is `ro=true`; two full cold reads of its tree and the new A
 auditor's manifest, storage and fs-verity preflight passed. Its two complete
-32 GiB audit passes and an A store snapshot remain pending.
+32 GiB host audit passes and an A live boot remain pending.
