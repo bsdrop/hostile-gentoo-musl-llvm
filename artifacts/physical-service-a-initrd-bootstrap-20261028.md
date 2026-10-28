@@ -53,3 +53,12 @@ signed, and no A boot or fallback was claimed. Those steps require a
 separately reviewed A host pre-sign gate, a stopped VM clone, own-key UKI
 signing, live A verification and an actual A reboot before using it as a
 known-good recovery slot.
+
+A stopped copy of the physical B service VM's `root.raw`, `esp.raw` and
+own-key `OVMF_VARS.fd` was reflinked to a separate private encrypted Btrfs
+subvolume for the next trial. The three source files were mode `0600`, owned
+by the operator, unused by QEMU and unmounted. The new subvolume is mode
+`0700`; its OVMF copy has the source SHA-256
+`a81099bcd91aa65c1312bcc9e403be01dd7a5668d680dbb48da70426ed9ac637`.
+A separate `0700`, `ro=true` Btrfs snapshot preserves the stopped baseline.
+The clone has not been booted or changed inside its LUKS store yet.
