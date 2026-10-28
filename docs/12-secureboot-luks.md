@@ -114,6 +114,13 @@ scripts/create-secureboot-keys.sh
 scripts/enroll-secureboot-vars.sh
 ```
 
+For a fresh disposable hierarchy, set
+`GENTOO_SECURE_CN_PREFIX='Example Organization'` when creating the keys.
+Use the same `GENTOO_KEY_DIR` for creation and enrollment. This changes the
+certificate subjects; it does not make online trial keys suitable for a
+production PK/KEK custody plan. The prefix accepts only ASCII letters,
+digits, spaces, dots, underscores and hyphens.
+
 The default key directory is `~/.local/state/gentooshit-secureboot` (mode `0700`); key files and
 the output varstore are mode `0600`. The scripts refuse to overwrite existing keys or varstores.
 Record the printed SHA-256 certificate fingerprints and inspect the varstore:

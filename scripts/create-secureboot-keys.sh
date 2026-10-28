@@ -9,6 +9,15 @@ for tool in openssl uuidgen; do
 done
 
 KEY_DIR="${GENTOO_KEY_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/gentooshit-secureboot}"
+if [[ -n ${GENTOO_SECURE_CN_PREFIX+x} ]]; then
+  cn_prefix=$GENTOO_SECURE_CN_PREFIX cn_suffix=''
+else
+  cn_prefix='Hostile Gentoo VM' cn_suffix=' 2026'
+fi
+cn_pattern='^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$'
+[[ $cn_prefix =~ $cn_pattern && $cn_prefix != *' ' ]] || {
+  echo 'Secure Boot certificate name must be 1–63 safe ASCII characters' >&2; exit 2
+}
 case "$(readlink -m -- "$KEY_DIR")" in
   "$REPO"|"$REPO"/*) echo 'Refusing to place Secure Boot keys inside the repository' >&2; exit 1;;
 esac
@@ -29,21 +38,21 @@ done
 
 for name in PK KEK; do
   openssl req -new -x509 -newkey rsa:4096 -sha256 -noenc -days 3650 \
-    -subj "/CN=Hostile Gentoo VM $name 2026/" \
+    -subj "/CN=$cn_prefix $name$cn_suffix/" \
     -addext 'basicConstraints=critical,CA:TRUE' \
     -addext 'keyUsage=critical,keyCertSign,digitalSignature' \
     -keyout "$KEY_DIR/$name.key" -out "$KEY_DIR/$name.crt" \
     2>>"$KEY_DIR/keygen.log"
 done
 openssl req -new -x509 -newkey rsa:4096 -sha256 -noenc -days 3650 \
-  -subj '/CN=Hostile Gentoo VM image signing 2026/' \
+  -subj "/CN=$cn_prefix image signing$cn_suffix/" \
   -addext 'basicConstraints=critical,CA:FALSE' \
   -addext 'keyUsage=critical,digitalSignature' \
   -addext 'extendedKeyUsage=codeSigning' \
   -keyout "$KEY_DIR/db.key" -out "$KEY_DIR/db.crt" \
   2>>"$KEY_DIR/keygen.log"
 uuidgen > "$KEY_DIR/owner-guid"
-chmod 600 "$KEY_DIR"/*.key "$KEY_DIR/owner-guid" "$KEY_DIR/keygen.log"
+chmod 600 "$KEY_DIR"/*.key "$KEY_DIR"/*.crt "$KEY_DIR/owner-guid" "$KEY_DIR/keygen.log"
 
 printf 'Key directory: %s\n' "$KEY_DIR"
 for name in PK KEK db; do
