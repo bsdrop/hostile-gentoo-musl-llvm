@@ -14,10 +14,12 @@ The source was the retained read-only physical service B image. Its old
 A disposable strict-Enforcing VM changed the image to install the new
 release's exact 13 signed in-tree modules and public build certificate and
 to set the B trial release markers. The module mode/inventory gate passed
-against Gentoo's relative `/lib -> usr/lib` layout. Per-file PKCS#7 checks
-passed for all 13 modules; the separate whole-tree offline `modprobe` index
-gate still fails to resolve modules under this mounted root and is **not**
-claimed as passed. The candidate's ext4 UUID remains
+against Gentoo's relative `/lib -> usr/lib` layout. The later whole-tree
+offline gate also passed: it checked the exact 13-path allowlist, the text
+and binary dependency indexes, consistent vermagic and all 13 PKCS#7
+signatures against the independently pinned public build certificate
+(`ccdf67044a4c90e0b9e2f3aab35441dc5eb0c6e9fddc53c39f31ba7d3f96db25`).
+There were zero external modules. The candidate's ext4 UUID remains
 `dab50f26-7014-4a96-8ae2-310b0552af8e`. `e2fsck -fn` passed after the
 update. The source and the candidate on the external drive remain separate
 read-only Btrfs subvolumes.
@@ -71,6 +73,18 @@ after verification. It returned
 `complete-data-tree-and-readonly-luks-store` with the values above. The VM
 then unmounted, closed the mapper and shut down cleanly.
 
+The separate module gate initially could not find the offline tree because
+strict SELinux forbids `kmod_t` from traversing the `/mnt` mountpoint type.
+The same byte-identical module tree resolved on the host. The verifier now
+copies the reviewed module and index bytes into an owner-only temporary
+loader view, labels only that view for `kmod_t`, rejects paths outside the
+reviewed set, and compares the copied module hashes with the bytes used for
+PKCS#7 verification. In the strict-Enforcing VM, the final script SHA-256
+`ffcf779c4e4e0944caf679b31bdc747271cc5100270ca389c40d56c27f4dcbc7`
+reported `Verified PKCS#7 signatures on 13 installed modules` for the
+sealed candidate. Audit was enabled with zero lost records. The VM was
+unmounted and shut down cleanly after this gate too.
+
 Strict SELinux prevented `blkid` in `fsadm_t` from reading the more narrowly
 labeled raw image, although `veritysetup` in `lvm_t` could. The candidate
 gate now reads ext4 magic, extents feature, geometry and UUID directly from
@@ -78,7 +92,7 @@ the already pinned image. Tests reject changes to those fields. This avoids
 broadening the image label merely to run the audit.
 
 The next release gate must audit the changed root against the retained
-source, resolve the whole-tree module index check, sign a matching B UKI,
+source, sign a matching B UKI,
 boot it with the encrypted state and its live checker, and establish and boot
 a known-good A before any B promotion or rollback claim. Real Intel, AMD,
 NVIDIA and motherboard tests remain open.

@@ -54,6 +54,18 @@ class InstalledModuleInventoryTests(unittest.TestCase):
         self.assertEqual([path.name for path in internal], ["known.ko"])
         self.assertEqual([path.name for path in external], ["external.ko"])
 
+    def test_usrmerge_lib_link_must_stay_inside_the_reviewed_root(self):
+        (self.root / "usr").mkdir()
+        (self.root / "lib").rename(self.root / "usr/lib")
+        (self.root / "lib").symlink_to("usr/lib")
+        internal, external = MODULE.installed_modules(self.root, RELEASE)
+        self.assertEqual([path.name for path in internal + external],
+                         ["known.ko", "external.ko"])
+        (self.root / "lib").unlink()
+        (self.root / "lib").symlink_to("/usr/lib")
+        with self.assertRaisesRegex(ValueError, "unsafe /lib symlink"):
+            MODULE.installed_modules(self.root, RELEASE)
+
     def test_unreviewed_external_module_fails_before_signature_checks(self):
         result = subprocess.run(
             [sys.executable, str(SCRIPT), RELEASE, str(self.cert),
@@ -110,6 +122,60 @@ class InstalledModuleInventoryTests(unittest.TestCase):
                 b"updates/external.ko: updates/missing.ko\n", paths)
         with self.assertRaisesRegex(ValueError, "dependency cycle"):
             MODULE.dependency_closure({"a.ko": ["b.ko"], "b.ko": ["a.ko"]}, "a.ko")
+
+    def test_private_loader_view_replays_only_reviewed_modules(self):
+        (self.tree / "modules.dep").write_text(
+            "kernel/drivers/known.ko:\n"
+            "updates/external.ko: kernel/drivers/known.ko\n")
+        (self.tree / "modules.dep.bin").write_bytes(b"reviewed binary index")
+        known = self.tree / "kernel/drivers/known.ko"
+        external = self.tree / "updates/external.ko"
+        files = [(known, "build"), (external, "external")]
+        views = []
+
+        def run(command, **_):
+            if command[0] == "chcon":
+                return subprocess.CompletedProcess(command, 0, "", "")
+            self.assertEqual(command[0], "modprobe")
+            root = Path(command[command.index("--dirname") + 1])
+            if root == self.root:
+                return subprocess.CompletedProcess(command, 1, "", "module not found")
+            views.append(root)
+            release = root / "lib/modules" / RELEASE
+            name = command[-1]
+            paths = [release / "kernel/drivers/known.ko"]
+            if name == "external":
+                paths.append(release / "updates/external.ko")
+            return subprocess.CompletedProcess(
+                command, 0, "".join(f"insmod {path}\n" for path in paths), "")
+
+        with patch.object(MODULE, "selinux_enforcing", return_value=True), \
+                patch.object(MODULE.subprocess, "run", side_effect=run):
+            snapshots = MODULE.verify_loader_index(self.root, RELEASE, files)
+        self.assertEqual(snapshots[known], hashlib.sha256(known.read_bytes()).hexdigest())
+        self.assertEqual(snapshots[external], hashlib.sha256(external.read_bytes()).hexdigest())
+        self.assertEqual(len(views), 2)
+        self.assertFalse(views[0].exists())
+
+    def test_private_loader_view_rejects_unreviewed_resolution(self):
+        (self.tree / "modules.dep").write_text(
+            "kernel/drivers/known.ko:\nupdates/external.ko:\n")
+        (self.tree / "modules.dep.bin").write_bytes(b"reviewed binary index")
+        files = [(self.tree / "kernel/drivers/known.ko", "build"),
+                 (self.tree / "updates/external.ko", "external")]
+
+        def run(command, **_):
+            if command[0] == "chcon":
+                return subprocess.CompletedProcess(command, 0, "", "")
+            root = Path(command[command.index("--dirname") + 1])
+            if root == self.root:
+                return subprocess.CompletedProcess(command, 1, "", "module not found")
+            return subprocess.CompletedProcess(command, 0, "insmod /etc/passwd\n", "")
+
+        with patch.object(MODULE, "selinux_enforcing", return_value=True), \
+                patch.object(MODULE.subprocess, "run", side_effect=run), \
+                self.assertRaisesRegex(ValueError, "outside its reviewed tree"):
+            MODULE.verify_loader_index(self.root, RELEASE, files)
 
 
 if __name__ == "__main__":

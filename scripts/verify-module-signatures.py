@@ -24,6 +24,31 @@ MAX_CERT = 16 * 1024
 MAX_INDEX = 32 * 1024 * 1024
 
 
+class LoaderLookupError(ValueError):
+    """kmod could not look up a module in the reviewed root path."""
+
+
+def module_release_dir(root: Path, release: str) -> Path:
+    lib = root / "lib"
+    info = lib.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        if os.readlink(lib) != "usr/lib":
+            raise ValueError("module root has an unsafe /lib symlink")
+        parents = (root / "usr", root / "usr/lib", root / "usr/lib/modules")
+        base = root / "usr/lib/modules"
+    elif stat.S_ISDIR(info.st_mode):
+        parents = (lib, lib / "modules")
+        base = lib / "modules"
+    else:
+        raise ValueError("module root lacks a real /lib directory")
+    if any(not stat.S_ISDIR(path.lstat().st_mode) for path in parents):
+        raise ValueError("module root has a linked or missing parent directory")
+    result = base / release
+    if not stat.S_ISDIR(result.lstat().st_mode):
+        raise ValueError("module release directory is linked or missing")
+    return result
+
+
 def read_allowlist(path: Path, *, external: bool = False) -> set[str]:
     allowed: set[str] = set()
     for number, line in enumerate(read_stable(path, 256 * 1024,
@@ -41,7 +66,7 @@ def read_allowlist(path: Path, *, external: bool = False) -> set[str]:
 
 
 def installed_modules(root: Path, release: str) -> tuple[list[Path], list[Path]]:
-    release_dir = root / "lib/modules" / release
+    release_dir = module_release_dir(root, release)
     kernel_dir = release_dir / "kernel"
     if release_dir.is_symlink() or not kernel_dir.is_dir() or kernel_dir.is_symlink():
         raise ValueError(f"missing or linked installed kernel modules: {kernel_dir}")
@@ -150,47 +175,92 @@ def dependency_closure(records: dict[str, list[str]], path: str,
     return result
 
 
-def verify_loader_index(root: Path, release: str, files: list[tuple[Path, str]]) -> None:
-    release_dir = root / "lib/modules" / release
+def verify_loader_index(root: Path, release: str,
+                        files: list[tuple[Path, str]]) -> dict[Path, str] | None:
+    release_dir = module_release_dir(root, release)
     actual = {path.relative_to(release_dir).as_posix() for path, _ in files}
     if any(not MODULE_PATH.fullmatch(path) for path in actual):
         raise ValueError("installed module path is not safe for depmod")
-    records = parse_dep_index(read_stable(release_dir / "modules.dep", MAX_INDEX,
-                                          "modules.dep"), actual)
-    read_stable(release_dir / "modules.dep.bin", MAX_INDEX, "modules.dep.bin")
-    canonical: dict[str, tuple[Path, str]] = {}
-    reviewed_paths: dict[str, Path] = {}
+    dep_text = read_stable(release_dir / "modules.dep", MAX_INDEX, "modules.dep")
+    dep_binary = read_stable(release_dir / "modules.dep.bin", MAX_INDEX,
+                             "modules.dep.bin")
+    records = parse_dep_index(dep_text, actual)
+    canonical: dict[str, str] = {}
     for path, _ in files:
         relative = path.relative_to(release_dir).as_posix()
-        resolved_path = path.resolve(strict=True)
         name = path.name.removesuffix(".ko").replace("-", "_")
         if name in canonical:
             raise ValueError(f"duplicate canonical module name: {name}")
-        canonical[name] = (resolved_path, relative)
-        reviewed_paths[relative] = resolved_path
-    reviewed = set(reviewed_paths.values())
-    for name, (target, relative) in canonical.items():
-        result = subprocess.run(
-            ["modprobe", "--show-depends", "--dirname", str(root.resolve()),
-             "--set-version", release, "--config", "/dev/null",
-             "--ignore-install", name],
-            capture_output=True, text=True, check=False,
-        )
-        if result.returncode:
-            raise ValueError(f"modprobe cannot resolve {name}: {result.stderr.strip()[-300:]}")
-        resolved: list[Path] = []
-        for line in result.stdout.splitlines():
-            if line.startswith("builtin "):
-                continue
-            parts = line.split()
-            if len(parts) < 2 or parts[0] != "insmod":
-                raise ValueError(f"unexpected modprobe dry-run action for {name}: {line}")
-            resolved.append(Path(parts[1]).resolve(strict=True))
-        if target not in resolved or any(path not in reviewed for path in resolved):
-            raise ValueError(f"modprobe index resolves {name} outside its reviewed module set")
-        expected_paths = {reviewed_paths[item] for item in dependency_closure(records, relative)}
-        if not expected_paths <= set(resolved):
-            raise ValueError(f"modprobe binary index omits dependencies listed for {name}")
+        canonical[name] = relative
+    def check(root_to_load: Path) -> None:
+        loaded_release = (root_to_load / "lib/modules" / release).resolve(strict=True)
+        for name, relative in canonical.items():
+            result = subprocess.run(
+                ["modprobe", "--show-depends", "--dirname", str(root_to_load.resolve()),
+                 "--set-version", release, "--config", "/dev/null",
+                 "--ignore-install", name],
+                capture_output=True, text=True, check=False,
+            )
+            if result.returncode:
+                raise LoaderLookupError(
+                    f"modprobe cannot resolve {name}: {result.stderr.strip()[-300:]}")
+            resolved: set[str] = set()
+            for line in result.stdout.splitlines():
+                if line.startswith("builtin "):
+                    continue
+                parts = line.split()
+                if len(parts) < 2 or parts[0] != "insmod":
+                    raise ValueError(f"unexpected modprobe dry-run action for {name}: {line}")
+                path = Path(parts[1]).resolve(strict=True)
+                if not path.is_relative_to(loaded_release):
+                    raise ValueError(f"modprobe index resolves {name} outside its reviewed tree")
+                resolved.add(path.relative_to(loaded_release).as_posix())
+            if relative not in resolved or not resolved <= actual:
+                raise ValueError(f"modprobe index resolves {name} outside its reviewed module set")
+            if not dependency_closure(records, relative) <= resolved:
+                raise ValueError(f"modprobe binary index omits dependencies listed for {name}")
+
+    snapshots = None
+    try:
+        check(root)
+    except LoaderLookupError:
+        if not selinux_enforcing():
+            raise
+        # kmod_t cannot traverse every legitimate offline mountpoint (for
+        # example mnt_t). Replay the exact reviewed bytes from a private,
+        # correctly labeled loader view; never grant kmod_t broader access.
+        with tempfile.TemporaryDirectory(prefix="module-loader-") as directory:
+            view = Path(directory)
+            target_dir = view / "lib/modules" / release
+            target_dir.mkdir(parents=True)
+            for name, data in (("modules.dep", dep_text),
+                               ("modules.dep.bin", dep_binary)):
+                target = target_dir / name
+                target.write_bytes(data)
+                target.chmod(0o600)
+            snapshots = {}
+            for source, _ in files:
+                relative = source.relative_to(release_dir)
+                data = read_stable(source, MAX_MODULE, f"module {source}")
+                snapshots[source] = hashlib.sha256(data).hexdigest()
+                target = target_dir / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                target.chmod(0o600)
+            for command in (["chcon", "-R", "--type=modules_object_t", str(view)],
+                            ["chcon", "--type=modules_dep_t",
+                             str(target_dir / "modules.dep"),
+                             str(target_dir / "modules.dep.bin")]):
+                result = subprocess.run(command, capture_output=True, text=True, check=False)
+                if result.returncode:
+                    raise ValueError(f"cannot label private module loader view: "
+                                     f"{result.stderr.strip()[-300:]}")
+            check(view)
+        if (read_stable(release_dir / "modules.dep", MAX_INDEX, "modules.dep") != dep_text or
+                read_stable(release_dir / "modules.dep.bin", MAX_INDEX,
+                            "modules.dep.bin") != dep_binary):
+            raise ValueError("module index changed during loader verification")
+    return snapshots
 
 
 def main() -> int:
@@ -234,8 +304,8 @@ def main() -> int:
     else:
         if not args.root.is_dir() or args.root.is_symlink():
             parser.error(f"invalid module root: {args.root}")
-        modules = args.root / "lib/modules" / args.release / "kernel"
-        release_dir = modules.parent
+        release_dir = module_release_dir(args.root, args.release)
+        modules = release_dir / "kernel"
         internal, external = installed_modules(args.root, args.release)
         if args.allowlist:
             allowed = read_allowlist(args.allowlist)
@@ -271,7 +341,9 @@ def main() -> int:
     if any(path.suffix != ".ko" for path, _ in files):
         parser.error("compressed or unexpected module format needs a separate verifier")
     if not args.file:
-        verify_loader_index(args.root, args.release, files)
+        loader_snapshots = verify_loader_index(args.root, args.release, files)
+    else:
+        loader_snapshots = None
 
     with tempfile.TemporaryDirectory(prefix="module-signatures-") as directory:
         work = Path(directory)
@@ -288,6 +360,9 @@ def main() -> int:
         reviewed_vermagic = None
         for module, signer in files:
             data = read_stable(module, MAX_MODULE, f"module {module}")
+            if (loader_snapshots is not None and
+                    hashlib.sha256(data).hexdigest() != loader_snapshots[module]):
+                raise ValueError(f"module changed after loader verification: {module}")
             module_snapshot.write_bytes(data)
             module_snapshot.chmod(0o600)
             metadata = module_vermagic(module_snapshot, work)
