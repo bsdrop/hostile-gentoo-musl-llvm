@@ -54,6 +54,16 @@ provide freshness, unattended recovery, protection from compromised root,
 or application-consistent rollback. The [A/B contract](20-physical-verity-ab-transaction.md)
 lists the additional gates.
 
+## Disk footprint
+
+`qemu-run/` is ignored runtime state and contains most of the disk images.
+On Btrfs, `du` counts reflinked extents for each path; use `df -h /home` for
+remaining space and `btrfs filesystem du -s qemu-run/<trial>` to estimate a
+trial's **exclusive** space before cleanup. Check that an old VM is stopped,
+inspect its backing chain with `qemu-img info --backing-chain`, and verify an
+off-device copy before removing its local disk. Keep active audit bundles,
+signed release baselines and recovery snapshots until their trial is closed.
+
 ## Document groups
 
 - **Build the base:** [environment](01-environment.md),
