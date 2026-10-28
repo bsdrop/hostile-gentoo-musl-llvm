@@ -112,8 +112,10 @@ def check_cmdline(data: bytes, expected_luks: str, expected_root: str,
                   root_fs: str, root_subvol: str | None,
                   verified_root_trial: bool = False,
                   physical_verity_probe: bool = False,
-                  physical_verity_service_trial: bool = False) -> None:
-    physical_verity = physical_verity_probe or physical_verity_service_trial
+                  physical_verity_service_trial: bool = False,
+                  physical_verity_a_bootstrap: bool = False) -> None:
+    physical_verity = (physical_verity_probe or physical_verity_service_trial or
+                       physical_verity_a_bootstrap)
     if not UUID.fullmatch(expected_luks) or not UUID.fullmatch(expected_root):
         raise UkiError("expected LUKS and root UUIDs must be canonical lowercase UUIDs")
     if root_fs not in ("ext4", "btrfs"):
@@ -193,7 +195,9 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         raise UkiError("independent initrd pin must be 64 lowercase SHA-256 hex digits")
     physical_verity_probe = getattr(args, "physical_verity_probe", False)
     physical_verity_service_trial = getattr(args, "physical_verity_service_trial", False)
-    physical_verity = physical_verity_probe or physical_verity_service_trial
+    physical_verity_a_bootstrap = getattr(args, "physical_verity_service_a_bootstrap", False)
+    physical_verity = (physical_verity_probe or physical_verity_service_trial or
+                       physical_verity_a_bootstrap)
     manifest_args = ("verity_manifest", "verity_manifest_sha256", "verity_slot",
                      "verity_image_uuid")
     if physical_verity:
@@ -203,6 +207,10 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                 args.verity_slot not in ("A", "B") or
                 not UUID.fullmatch(args.verity_image_uuid)):
             raise UkiError("physical verity requires independent payload, cert and manifest pins")
+        if physical_verity_a_bootstrap and (
+                args.verity_slot != "A" or args.verity_manifest_sha256 !=
+                "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3"):
+            raise UkiError("physical A bootstrap requires its independent A slot and manifest pin")
     elif any(getattr(args, name, None) is not None for name in manifest_args):
         raise UkiError("physical verity manifest options require the physical probe profile")
     if shutil.which("sbverify") is None:
@@ -241,7 +249,7 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         check_cmdline((input_dir / "cmdline").read_bytes(), args.luks_uuid,
                       args.root_uuid, args.root_fs, args.root_subvol,
                       trial_profile is not None, physical_verity_probe,
-                      physical_verity_service_trial)
+                      physical_verity_service_trial, physical_verity_a_bootstrap)
         verity_report = None
         if trial_profile is not None:
             run([sys.executable, str(ROOT / "scripts/verify-verified-root-initrd.py"),
@@ -263,6 +271,8 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                                      "--image-uuid", args.verity_image_uuid]
                 if physical_verity_service_trial:
                     physical_command.append("--verity-service-trial")
+                if physical_verity_a_bootstrap:
+                    physical_command.append("--verity-service-a-bootstrap")
             physical_output = run(physical_command, "reviewed physical initrd")
             if physical_verity:
                 try:
@@ -275,7 +285,9 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
                         verity_report.get("verity_slot") != args.verity_slot or
                         verity_report.get("image_uuid") != args.verity_image_uuid or
                         verity_report.get("verity_profile") != (
-                            "service-trial" if physical_verity_service_trial else "pre-pivot-probe")):
+                            "service-a-bootstrap" if physical_verity_a_bootstrap else
+                            "service-trial" if physical_verity_service_trial else
+                            "pre-pivot-probe")):
                     raise UkiError("physical verity initrd report differs from independent pins")
         run(["sbverify", "--cert", str(input_dir / "cert"), str(input_dir / "uki")],
             "UKI PE signature")
@@ -347,6 +359,8 @@ def main() -> int:
                        help="physical-file-v1 root integrity probe that stops before init")
     trial.add_argument("--physical-verity-service-trial", action="store_true",
                        help="physical-file-v1 B root with reviewed encrypted writable state")
+    trial.add_argument("--physical-verity-service-a-bootstrap", action="store_true",
+                       help="fixed physical A recovery bootstrap with identical reviewed B data")
     parser.add_argument("--verity-manifest", type=Path)
     parser.add_argument("--verity-manifest-sha256")
     parser.add_argument("--verity-slot")

@@ -3,15 +3,17 @@
 This is the acceptance contract for moving the current
 [own-key physical service B VM](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
 from one signed root to a recoverable A/B release. It is **not an installed
-A/B implementation**. The current service UKI, signed initrd, state hooks,
-live verifier and [host signer gate](19-physical-service-presign-audit.md)
-are all fixed to `@physical-service-B`. The generic
+A/B implementation**. The current signed B service UKI, its initrd/state
+hooks, historical live gate and [B host signer gate](19-physical-service-presign-audit.md)
+are fixed to `@physical-service-B`. The generic
 [`uki-abctl.sh`](../scripts/uki-abctl.sh) requires `/` to be the unlocked
 `cryptroot` filesystem, whereas the physical service mounts `/` from
 `gentooshit-physical-verified-root`. Calling that helper on the physical
 service is therefore invalid. An [unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
-has since passed the archive and manifest gates, while the B signer and
-live postboot gate remain B-only; it is not yet a bootable A slot.
+has since passed the archive and manifest gates. A separate A host signer
+gate and unsigned export exist, while the B signer remains B-only and the
+live postboot checker now has a separately pinned A mode. No A UKI or boot
+has exercised it; A is not yet a bootable slot.
 
 ## Release identities and custody
 
@@ -46,14 +48,15 @@ The original B UKI and image must remain available until A is proven.
 | Promote | Move B to first in BootOrder only after acceptance. Keep A and its image bootable, then reboot B as the default and exercise an explicit rollback to A. |
 
 The existing [physical live gate](../scripts/verify-physical-verity-running-boot.py)
-proves the fixed B profile only: it requires `slot=B`, the B subvolume, B
-UKI path and B marker. The
+proved the fixed B profile with `slot=B`, its B subvolume, B UKI path and B
+content marker. Its new A mode requires the independent A manifest/root
+pin and A EFI path, but has only synthetic tests so far. The
 [`derive-physical-verity-initrd.py`](../scripts/derive-physical-verity-initrd.py)
 and [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
 now have an isolated A bootstrap mode with separate A state hooks; their
 reviewed B service mode remains pinned to B. An A/B implementation still
-needs a separately reviewed A signer gate and live A boot gate, then tests
-of both manifest identities. It must preserve the signed opener's refusal to mount
+needs a **booted** live A acceptance run and tests of both manifest
+identities. It must preserve the signed opener's refusal to mount
 the mutable Btrfs store as an unchecked root.
 
 ## Failure and state boundary

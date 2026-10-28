@@ -233,10 +233,31 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertIn("fixed to the reviewed B slot", result.stderr)
         self.assertFalse(self.output.exists())
 
+    def test_a_bootstrap_requires_own_manifest_and_sealed_a_audit(self):
+        profile = ("--physical-verity-service-a-bootstrap", "--verity-manifest", "/missing",
+                   "--verity-manifest-sha256",
+                   "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3",
+                   "--verity-slot", "A", "--verity-image-uuid",
+                   "dab50f26-7014-4a96-8ae2-310b0552af8e")
+        result = self.run_builder(extra=profile)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("sealed identical-content host audit", result.stderr)
+        self.assertFalse(self.output.exists())
+        result = self.run_builder(extra=(*profile, "--physical-audit-bundle", "/missing/b"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("sealed identical-content host audit", result.stderr)
+        self.assertFalse(self.output.exists())
+        changed = list(profile)
+        changed[4] = "0" * 64
+        result = self.run_builder(extra=changed)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("independently reviewed A manifest", result.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_physical_audit_inputs_are_rejected_without_service_profile(self):
         result = self.run_builder(extra=("--physical-audit-bundle", "/missing/bundle"))
         self.assertEqual(result.returncode, 2)
-        self.assertIn("only to the VM B or physical service B trial", result.stderr)
+        self.assertIn("only to a reviewed VM or physical service trial", result.stderr)
         self.assertFalse(self.output.exists())
 
 

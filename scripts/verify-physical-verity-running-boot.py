@@ -147,6 +147,7 @@ def loop_file(loop: Path, expected: Path, size: int, common) -> tuple[int, int]:
 
 
 def validate(args: argparse.Namespace, manifest: dict) -> None:
+    slot = getattr(args, "slot", "B")
     if os.geteuid() != 0:
         raise LiveError("live boot gate requires root")
     for name in ("manifest_sha256", "cmdline_sha256", "config_sha256",
@@ -157,9 +158,15 @@ def validate(args: argparse.Namespace, manifest: dict) -> None:
     for name in ("luks_uuid", "store_uuid", "root_uuid"):
         if not UUID.fullmatch(getattr(args, name)) or manifest[name] != getattr(args, name):
             raise LiveError(f"independent {name} differs from the signed manifest")
-    if (manifest["release"] != args.release or manifest["slot"] != "B" or
-            manifest["subvolume"] != "@physical-service-B"):
-        raise LiveError("manifest is not the reviewed physical service B release")
+    if (slot not in ("A", "B") or manifest["release"] != args.release or
+            manifest["slot"] != slot or
+            manifest["subvolume"] != f"@physical-service-{slot}"):
+        raise LiveError("manifest is not the reviewed physical service slot")
+    if slot == "A" and (args.manifest_sha256 !=
+                        "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3" or
+                        manifest["root_hash"] !=
+                        "e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c"):
+        raise LiveError("A bootstrap differs from its independently reviewed manifest and root")
     if (args.luks_device.parent != Path("/dev/disk/by-id") or
             not args.luks_device.is_symlink()):
         raise LiveError("LUKS device must be one inventoried by-id symlink")
@@ -169,8 +176,11 @@ def validate(args: argparse.Namespace, manifest: dict) -> None:
 
 
 def check_current_boot_state(state: str, boot_id: str, partuuid: str,
-                             partition: str, geometry: tuple[int, int]) -> None:
-    """Require BootCurrent to select this ESP's B UKI, with no pending override."""
+                             partition: str, geometry: tuple[int, int],
+                             slot: str = "B") -> None:
+    """Require BootCurrent to select this ESP's reviewed slot, without BootNext."""
+    if slot not in ("A", "B"):
+        raise LiveError("invalid physical service slot")
     if (len(re.findall(r"^BootCurrent:", state, re.MULTILINE | re.IGNORECASE)) != 1 or
             len(re.findall(r"^BootOrder:", state, re.MULTILINE | re.IGNORECASE)) != 1):
         raise LiveError("UEFI BootCurrent or BootOrder field is missing or duplicated")
@@ -192,7 +202,7 @@ def check_current_boot_state(state: str, boot_id: str, partuuid: str,
     body = selected_entries[0][1]
     if len(re.findall(r"HD\(", body, re.IGNORECASE)) != 1:
         raise LiveError("current UEFI boot entry has no unique GPT partition path")
-    path = r"\\EFI\\Gentoo\\B\.efi"
+    path = rf"\\EFI\\Gentoo\\{slot}\.efi"
     match = re.search(r"(?:^|[\s/])HD\((?P<part>[0-9]+),GPT,"
                       r"(?P<uuid>[0-9a-fA-F-]{36}),"
                       r"(?P<start>0x[0-9a-fA-F]{1,16}|[0-9]{1,20}),"
@@ -202,12 +212,15 @@ def check_current_boot_state(state: str, boot_id: str, partuuid: str,
             match["uuid"].lower() != partuuid or
             tuple(int(match[field], 16 if match[field].lower().startswith("0x") else 10)
                   for field in ("start", "size")) != geometry):
-        raise LiveError("BootCurrent does not select the pinned ESP B UKI and GPT geometry")
+        raise LiveError("BootCurrent does not select the pinned ESP slot and GPT geometry")
 
 
 def check_esp_boot(args: argparse.Namespace) -> tuple:
+    slot = getattr(args, "slot", "B")
+    if slot not in ("A", "B"):
+        raise LiveError("invalid physical service ESP slot")
     topology = ESP.check_topology(args.esp, args.esp_device, args.esp_partuuid)
-    uki = args.esp / "EFI/Gentoo/B.efi"
+    uki = args.esp / "EFI/Gentoo" / f"{slot}.efi"
     for directory in (args.esp / "EFI", uki.parent):
         info = directory.lstat()
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or
@@ -217,7 +230,7 @@ def check_esp_boot(args: argparse.Namespace) -> tuple:
         raise LiveError("selected ESP UKI differs from independent SHA-256 pin")
     state = run(["efibootmgr", "-v"], "current UEFI boot entry")
     check_current_boot_state(state, args.boot_id, args.esp_partuuid,
-                             topology[2], topology[3])
+                             topology[2], topology[3], slot)
     return topology, state
 
 
@@ -232,6 +245,7 @@ def check_verity_config(compressed: bytes, approved_sha256: str) -> str:
 
 
 def verify(args: argparse.Namespace) -> dict[str, object]:
+    slot_name = getattr(args, "slot", "B")
     candidate = CANDIDATE
     common = COMMON
     try:
@@ -356,7 +370,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         raise LiveError("verified fstab differs from the physical state mount plan")
     os_release = regular_bytes(Path("/usr/lib/os-release"), 4096).decode("utf-8")
     if os_release.count('GENTOOSHIT_PHYSICAL_SERVICE_TRIAL="B-20261027"') != 1:
-        raise LiveError("running verified root lacks the reviewed B marker")
+        raise LiveError("running verified root lacks the reviewed content marker")
     cert = Path(f"/usr/lib/modules/{args.release}/gentooshit-build.x509")
     if hashlib.sha256(regular_bytes(cert, 16384)).hexdigest() != args.build_cert_sha256:
         raise LiveError("installed module build certificate differs from independent pin")
@@ -370,7 +384,8 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         raise LiveError("verified root or encrypted storage chain changed during inspection")
     if check_esp_boot(args) != efi_before:
         raise LiveError("selected ESP, UKI or UEFI boot entry changed during inspection")
-    return {"release": args.release, "manifest_sha256": args.manifest_sha256,
+    return {"release": args.release, "slot": slot_name,
+            "manifest_sha256": args.manifest_sha256,
             "root_hash": manifest["root_hash"], "root_uuid": args.root_uuid,
             "luks_uuid": args.luks_uuid, "store_uuid": args.store_uuid,
             "root_mapper": MAPPING, "root_mount": root["source"],
@@ -384,6 +399,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--slot", choices=("A", "B"), default="B")
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--release", required=True)
     parser.add_argument("--luks-uuid", required=True)

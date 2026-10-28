@@ -7,17 +7,20 @@ usage() {
   echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial|--verified-root-service-v2-trial]" >&2
   echo '       B trial: --root-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo '       Physical service B: --physical-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
+  echo '       Physical service A bootstrap: --physical-a-audit-bundle DIR --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
   echo '       Physical verity probe: add --physical-verity-probe --verity-manifest FILE --verity-manifest-sha256 HASH --verity-slot A|B --verity-image-uuid UUID; --root-uuid is the Btrfs store UUID' >&2
   echo '       Physical service trial: use --physical-verity-service-trial instead of --physical-verity-probe; only reviewed B/state layout is accepted' >&2
+  echo '       Physical A bootstrap: use --physical-verity-service-a-bootstrap with the fixed A manifest and sealed identical-content audit' >&2
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
 PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
 EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
-PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0
+PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0 PHYSICAL_A_BOOTSTRAP=0
 VERITY_MANIFEST='' VERITY_MANIFEST_PIN='' VERITY_SLOT='' VERITY_IMAGE_UUID=''
-ROOT_AUDIT_BUNDLE='' PHYSICAL_AUDIT_BUNDLE='' AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
+ROOT_AUDIT_BUNDLE='' PHYSICAL_AUDIT_BUNDLE='' PHYSICAL_A_AUDIT_BUNDLE=''
+AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
 REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
 INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
 while (($#)); do
@@ -32,12 +35,14 @@ while (($#)); do
     --verified-root-service-v2-trial) VERIFIED_ROOT_SERVICE_V2_TRIAL=1; shift;;
     --root-audit-bundle) [[ $# -ge 2 ]] || { usage; exit 2; }; ROOT_AUDIT_BUNDLE=$2; shift 2;;
     --physical-audit-bundle) [[ $# -ge 2 ]] || { usage; exit 2; }; PHYSICAL_AUDIT_BUNDLE=$2; shift 2;;
+    --physical-a-audit-bundle) [[ $# -ge 2 ]] || { usage; exit 2; }; PHYSICAL_A_AUDIT_BUNDLE=$2; shift 2;;
     --audit-fuse2fs) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FUSE2FS=$2; shift 2;;
     --audit-fsverity) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FSVERITY=$2; shift 2;;
     --audit-fsverity-library) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FSVERITY_LIBRARY=$2; shift 2;;
     --physical-profile) PROFILE=physical; shift;;
     --physical-verity-probe) PHYSICAL_VERITY_PROBE=1; shift;;
     --physical-verity-service-trial) PHYSICAL_VERITY_SERVICE_TRIAL=1; shift;;
+    --physical-verity-service-a-bootstrap) PHYSICAL_A_BOOTSTRAP=1; shift;;
     --verity-manifest) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST=$2; shift 2;;
     --verity-manifest-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST_PIN=$2; shift 2;;
     --verity-slot) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_SLOT=$2; shift 2;;
@@ -69,7 +74,7 @@ uuid_pattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 (( VERIFIED_ROOT_TRIAL + VERIFIED_ROOT_SERVICE_TRIAL + VERIFIED_ROOT_SERVICE_V2_TRIAL <= 1 )) || {
   echo 'Select exactly one verified-root trial profile' >&2; exit 2
 }
-(( PHYSICAL_VERITY_PROBE + PHYSICAL_VERITY_SERVICE_TRIAL <= 1 )) || {
+(( PHYSICAL_VERITY_PROBE + PHYSICAL_VERITY_SERVICE_TRIAL + PHYSICAL_A_BOOTSTRAP <= 1 )) || {
   echo 'Select one physical verity trial profile' >&2; exit 2
 }
 if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
@@ -107,7 +112,7 @@ if [[ $PROFILE == physical ]]; then
   [[ $actual_pin == "$DB_DER_PIN" ]] || {
     echo 'Physical db certificate differs from the independent DER SHA-256 pin' >&2; exit 1
   }
-  if ((PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL)); then
+  if ((PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL || PHYSICAL_A_BOOTSTRAP)); then
     [[ $ROOT_FS == ext4 && $ROOT_SUBVOL == @ && -n $VERITY_MANIFEST &&
        $VERITY_MANIFEST_PIN =~ ^[0-9a-f]{64}$ &&
        ( $VERITY_SLOT == A || $VERITY_SLOT == B ) &&
@@ -119,6 +124,12 @@ if [[ $PROFILE == physical ]]; then
     if ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
       [[ $VERITY_SLOT == B ]] || {
         echo 'Physical service signing is fixed to the reviewed B slot' >&2; exit 2
+      }
+    fi
+    if ((PHYSICAL_A_BOOTSTRAP)); then
+      [[ $VERITY_SLOT == A &&
+         $VERITY_MANIFEST_PIN == ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3 ]] || {
+        echo 'Physical A bootstrap requires the independently reviewed A manifest and slot' >&2; exit 2
       }
     fi
   else
@@ -135,28 +146,35 @@ else
      -z $EXPECTED_LUKS_UUID && -z $EXPECTED_ROOT_UUID &&
      $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 &&
      $PHYSICAL_VERITY_PROBE == 0 && $PHYSICAL_VERITY_SERVICE_TRIAL == 0 &&
+     $PHYSICAL_A_BOOTSTRAP == 0 &&
      -z $VERITY_MANIFEST &&
      -z $VERITY_MANIFEST_PIN && -z $VERITY_SLOT && -z $VERITY_IMAGE_UUID ]] || {
     echo 'Physical hardware options require --physical-profile' >&2; exit 2
   }
 fi
 if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
-  [[ -n $ROOT_AUDIT_BUNDLE && -z $PHYSICAL_AUDIT_BUNDLE &&
+  [[ -n $ROOT_AUDIT_BUNDLE && -z $PHYSICAL_AUDIT_BUNDLE && -z $PHYSICAL_A_AUDIT_BUNDLE &&
      -n $AUDIT_FUSE2FS && -n $AUDIT_FSVERITY &&
      -n $AUDIT_FSVERITY_LIBRARY ]] || {
     echo 'B trial signing requires the complete sealed host root audit bundle and parser paths' >&2; exit 2
   }
 elif ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
-  [[ -z $ROOT_AUDIT_BUNDLE && -n $PHYSICAL_AUDIT_BUNDLE &&
+  [[ -z $ROOT_AUDIT_BUNDLE && -n $PHYSICAL_AUDIT_BUNDLE && -z $PHYSICAL_A_AUDIT_BUNDLE &&
      -n $AUDIT_FUSE2FS && -n $AUDIT_FSVERITY &&
      -n $AUDIT_FSVERITY_LIBRARY ]] || {
     echo 'Physical service signing requires the complete sealed host root audit bundle and parser paths' >&2; exit 2
   }
-else
+elif ((PHYSICAL_A_BOOTSTRAP)); then
   [[ -z $ROOT_AUDIT_BUNDLE && -z $PHYSICAL_AUDIT_BUNDLE &&
+     -n $PHYSICAL_A_AUDIT_BUNDLE && -z $AUDIT_FUSE2FS &&
+     -n $AUDIT_FSVERITY && -n $AUDIT_FSVERITY_LIBRARY ]] || {
+    echo 'Physical A signing requires the sealed identical-content host audit bundle and fs-verity paths' >&2; exit 2
+  }
+else
+  [[ -z $ROOT_AUDIT_BUNDLE && -z $PHYSICAL_AUDIT_BUNDLE && -z $PHYSICAL_A_AUDIT_BUNDLE &&
      -z $AUDIT_FUSE2FS && -z $AUDIT_FSVERITY &&
      -z $AUDIT_FSVERITY_LIBRARY ]] || {
-    echo 'Host root audit options belong only to the VM B or physical service B trial' >&2; exit 2
+    echo 'Host root audit options belong only to a reviewed VM or physical service trial' >&2; exit 2
   }
 fi
 if [[ "$ROOT_FS" == ext4 ]]; then
@@ -170,7 +188,7 @@ else
 fi
 CMDLINE_TEMPLATE="$REPO/config/secure-boot.cmdline.template"
 [[ "$ROOT_FS" == ext4 ]] || CMDLINE_TEMPLATE="$REPO/config/secure-boot-btrfs.cmdline.template"
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL || PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL || PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL || PHYSICAL_A_BOOTSTRAP)); then
   CMDLINE_TEMPLATE="$REPO/config/verified-root/full-v1.cmdline.template"
 fi
 [[ -s "$CMDLINE_TEMPLATE" ]] || { echo "Missing reviewed command-line template: $CMDLINE_TEMPLATE" >&2; exit 1; }
@@ -232,7 +250,7 @@ else
   [[ -z $HOST_KVM ]] || profile_args+=(--host-kvm "$HOST_KVM")
   (( ! REQUIRE_NFT_NAT )) || profile_args+=(--require-nft-nat)
   (( ! FIRMWARE_ZSTD_ONLY )) || profile_args+=(--firmware-zstd-only)
-  (( ! PHYSICAL_VERITY_PROBE && ! PHYSICAL_VERITY_SERVICE_TRIAL )) ||
+  (( ! PHYSICAL_VERITY_PROBE && ! PHYSICAL_VERITY_SERVICE_TRIAL && ! PHYSICAL_A_BOOTSTRAP )) ||
     profile_args+=(--verified-root-backing files)
   python3 "$REPO/scripts/verify-physical-kernel-config.py" "${profile_args[@]}"
 fi
@@ -243,7 +261,7 @@ else
     grep -qx "$option" "$EXPORT/kernel.config" || { echo "Btrfs root needs $option" >&2; exit 1; }
   done
 fi
-if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL || PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL)); then
+if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL || PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL || PHYSICAL_A_BOOTSTRAP)); then
   for option in 'CONFIG_DM_VERITY=y' 'CONFIG_DM_BUFIO=y' 'CONFIG_EXT4_FS=y' \
                 'CONFIG_BLK_DEV_LOOP=y'; do
     grep -qx "$option" "$EXPORT/kernel.config" || {
@@ -293,12 +311,13 @@ if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE
 fi
 if [[ $PROFILE == physical ]]; then
   initrd_args=(--initrd "$EXPORT/initramfs.img" --sha256 "$INITRD_PIN" --root-fs "$ROOT_FS")
-  if ((PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL)); then
+  if ((PHYSICAL_VERITY_PROBE || PHYSICAL_VERITY_SERVICE_TRIAL || PHYSICAL_A_BOOTSTRAP)); then
     initrd_args=(--initrd "$EXPORT/initramfs.img" --sha256 "$INITRD_PIN" --root-fs btrfs
       --verity-manifest "$VERITY_MANIFEST" --manifest-sha256 "$VERITY_MANIFEST_PIN"
       --release "$release" --slot "$VERITY_SLOT" --luks-uuid "$EXPECTED_LUKS_UUID"
       --store-uuid "$EXPECTED_ROOT_UUID" --image-uuid "$VERITY_IMAGE_UUID")
     (( ! PHYSICAL_VERITY_SERVICE_TRIAL )) || initrd_args+=(--verity-service-trial)
+    (( ! PHYSICAL_A_BOOTSTRAP )) || initrd_args+=(--verity-service-a-bootstrap)
   fi
   python3 "$REPO/scripts/verify-physical-initrd.py" "${initrd_args[@]}"
 fi
@@ -312,6 +331,12 @@ if ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
     --bundle "$PHYSICAL_AUDIT_BUNDLE" --manifest "$VERITY_MANIFEST" \
     --manifest-sha256 "$VERITY_MANIFEST_PIN" --fuse2fs "$AUDIT_FUSE2FS" \
     --fsverity "$AUDIT_FSVERITY" --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
+fi
+if ((PHYSICAL_A_BOOTSTRAP)); then
+  python3 -I "$REPO/scripts/audit-physical-a-bootstrap-presign.py" \
+    --bundle "$PHYSICAL_A_AUDIT_BUNDLE" --manifest "$VERITY_MANIFEST" \
+    --manifest-sha256 "$VERITY_MANIFEST_PIN" --fsverity "$AUDIT_FSVERITY" \
+    --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
 fi
 selected_cmdline="$EXPORT/boot.cmdline"
 rescue_args=()

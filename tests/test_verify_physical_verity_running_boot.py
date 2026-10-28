@@ -52,11 +52,49 @@ class LiveVerityTests(unittest.TestCase):
             with self.subTest(value=value[-120:]), self.assertRaises(MODULE.LiveError):
                 MODULE.check_current_boot_state(value, "000A", PARTUUID, "1", geometry)
 
+    def test_a_bootstrap_binds_a_uki_and_rejects_b_entry(self):
+        geometry = (0x800, 0x7f000)
+        a_state = boot_state(path=r"\EFI\Gentoo\A.efi")
+        MODULE.check_current_boot_state(a_state, "000A", PARTUUID, "1", geometry, "A")
+        with self.assertRaisesRegex(MODULE.LiveError, "pinned ESP slot"):
+            MODULE.check_current_boot_state(boot_state(), "000A", PARTUUID,
+                                            "1", geometry, "A")
+        with self.assertRaisesRegex(MODULE.LiveError, "invalid physical service slot"):
+            MODULE.check_current_boot_state(a_state, "000A", PARTUUID,
+                                            "1", geometry, "C")
+
+    def test_a_live_manifest_requires_fixed_independent_pin(self):
+        manifest = {"release": "7.3.0-gentoo-u20261027PAMD4HVZ-strict",
+                    "slot": "A", "subvolume": "@physical-service-A",
+                    "root_hash": HASH,
+                    "luks_uuid": "391b7412-33d0-4387-a894-960de0ccd888",
+                    "store_uuid": "8a1f76df-b194-4dc9-a884-f2bec8789d1c",
+                    "root_uuid": "dab50f26-7014-4a96-8ae2-310b0552af8e"}
+        args = SimpleNamespace(slot="A", release=manifest["release"],
+                               luks_uuid=manifest["luks_uuid"],
+                               store_uuid=manifest["store_uuid"],
+                               root_uuid=manifest["root_uuid"],
+                               luks_device=Path("/dev/disk/by-id/reviewed-part2"),
+                               esp_partuuid=PARTUUID, boot_id="000A",
+                               manifest_sha256="ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3",
+                               cmdline_sha256="1" * 64, config_sha256="2" * 64,
+                               build_cert_sha256="3" * 64, pk_sha256="4" * 64,
+                               kek_sha256="5" * 64, db_sha256="6" * 64,
+                               uki_sha256="7" * 64)
+        with patch.object(MODULE.os, "geteuid", return_value=0), \
+                patch.object(MODULE.Path, "is_symlink", return_value=True):
+            MODULE.validate(args, manifest)
+            args.manifest_sha256 = "0" * 64
+            with self.assertRaisesRegex(MODULE.LiveError, "independently reviewed"):
+                MODULE.validate(args, manifest)
+
     def test_esp_gate_rejects_wrong_uki_digest_even_with_matching_boot_entry(self):
         args = SimpleNamespace(esp=Path("/run/reviewed-esp"),
                                esp_device=Path("/dev/disk/by-id/nvme-review-part1"),
                                esp_partuuid=PARTUUID, boot_id="000A",
                                uki_sha256="a" * 64)
+        with self.assertRaisesRegex(MODULE.LiveError, "invalid physical service ESP slot"):
+            MODULE.check_esp_boot(SimpleNamespace(**vars(args), slot="../BOOT"))
         topology = ({"target": str(args.esp)}, (259, 1), "1", (0x800, 0x7f000), ("mount",))
         directory = SimpleNamespace(st_mode=0o040700, st_uid=0)
         with patch.object(MODULE.ESP, "check_topology", return_value=topology), \

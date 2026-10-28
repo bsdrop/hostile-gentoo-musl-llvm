@@ -64,11 +64,24 @@ class SignedUkiPolicyTests(unittest.TestCase):
                              physical_verity_probe=True)
         MODULE.check_cmdline(trial.encode(), LUKS, ROOT_UUID, "ext4", None,
                              physical_verity_service_trial=True)
+        MODULE.check_cmdline(trial.encode(), LUKS, ROOT_UUID, "ext4", None,
+                             physical_verity_a_bootstrap=True)
         for changed in (trial.replace("rootflags=noload", "rootflags=ro"),
                         trial.replace("debugfs=off", "debugfs=on")):
             with self.subTest(changed=changed[-70:]), self.assertRaises(MODULE.UkiError):
                 MODULE.check_cmdline(changed.encode(), LUKS, ROOT_UUID, "ext4", None,
                                      physical_verity_probe=True)
+
+    def test_a_postcopy_profile_requires_fixed_manifest_before_external_tools(self):
+        args = SimpleNamespace(cert_sha256="1" * 64, uki_sha256="2" * 64,
+                               cert_der_sha256="3" * 64, kernel_sha256="4" * 64,
+                               initrd_sha256="5" * 64,
+                               physical_verity_service_a_bootstrap=True,
+                               verity_manifest=Path("/missing"),
+                               verity_manifest_sha256="0" * 64,
+                               verity_slot="A", verity_image_uuid=ROOT_UUID)
+        with self.assertRaisesRegex(MODULE.UkiError, "independent A slot and manifest pin"):
+            MODULE.verify(args)
 
     def test_recovery_or_selinux_bypass_is_rejected(self):
         for suffix in (" rw", " rd.break=pre-mount", " enforcing=00",
