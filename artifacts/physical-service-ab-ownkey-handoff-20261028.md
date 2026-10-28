@@ -95,6 +95,9 @@ the original binary key and source disk slots 0–2 remain intact.
 - Verify B with the independent postcopy gate. Once both UKIs pass, unlink
   the disposable PK/KEK/db **private** keys from host tmpfs before boot;
   keep the reviewed public certificates for firmware and PE verification.
+  The disposable VM launcher rejects a present private-key directory and
+  reruns both UKI postcopy gates before starting QEMU. Its preboot negative
+  test rejected the still-present directory without launching a VM.
   Publish new-key B as both `B.efi` and removable fallback, then A as
   `A.efi`. Inspect the stopped ESP and boot B under the new varstore before
   changing UEFI order.
