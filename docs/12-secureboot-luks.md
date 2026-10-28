@@ -170,9 +170,26 @@ The helper requires a
 booted strict/enforcing guest, then starts from `defconfig` and merges all four
 fragments. It builds the first `-strict` kernel; that kernel cannot be a
 precondition for this step.
-Its individual commands can also be run by hand. **Reboot and rerun the source's final-kernel
-verifier after this rebuild** before powering off for migration; signed-module and dm-crypt
-changes must not be trusted merely because the previous kernel booted.
+Its individual commands can also be run by hand. After this rebuild, the
+source guest was rebooted and the final kernel was checked **before** it was
+powered off for migration. For an existing source image, run the **current
+repository** verifier over the already fingerprint-pinned SSH connection;
+an older verifier installed inside the image may miss later checks:
+
+```sh
+GENTOO_RUNTIME_DIR=qemu-run/validation-20261025 GENTOO_SSH_PORT=2225 \
+  scripts/gssh 'bash -s -- --final-kernel' < scripts/verify-guest.sh
+```
+
+Use the runtime, port and SSH key for your own source VM. The result must be
+`0 checks failed`. A [2026-10-28 recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image)
+found that the historical image's installed old verifier passed despite
+hundreds of `portage_tmp_t` labels; the current verifier rejected them. The
+migration `--preflight` checks device layout and key custody, but does not
+audit every source file label. Its `rsync -aHAXS` copy preserves SELinux
+xattrs, including wrong ones. Relabel and reboot the source before migration
+if this current check fails; signed-module and dm-crypt changes also need
+verification on the running kernel.
 
 Create a new 60 GiB qcow2 in `qemu-run/secureboot/`, with private permissions; the migration
 script refuses destinations below 40 GiB to leave room for encrypted swap and later full-LTO

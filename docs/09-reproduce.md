@@ -210,6 +210,17 @@ policy-review steps.
 Once strict/enforcing is verified, [04-selinux.md](04-selinux.md) describes the final kernel rebuild
 that removes the SELinux disable and permissive toggles. Boot that distinct `-strict` kernel and run
 `/root/verify-hostile.sh --final-kernel`; keep a powered-off snapshot from before the rebuild.
+The [later recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image)
+found that a verifier already installed in an old VM can miss newly detected
+label errors. On a reused source image, run the repository's current copy
+over the pinned SSH connection as well:
+
+```sh
+scripts/gssh 'bash -s -- --final-kernel' < scripts/verify-guest.sh
+```
+
+A disposable reflink of the recorded old image failed this current check.
+Relabeling its installed paths and rebooting made that clone pass.
 
 ## 5. Snapshot
 
