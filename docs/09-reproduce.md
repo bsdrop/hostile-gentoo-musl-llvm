@@ -48,7 +48,7 @@ two suitable physical cores for that host. `GENTOO_CPUS` controls the virtual CP
 count; the `taskset` mask limits where all QEMU threads can run. The 2026-10-25
 validation VM was initially restricted to one host logical CPU, then raised to
 two distinct physical cores while its LLVM rebuild remained active.
-All four launchers now reject `GENTOO_CPUS` outside 1–2, and `install.sh`
+All five launchers now reject `GENTOO_CPUS` outside 1–2, and `install.sh`
 and `prepare-luks-source.sh` reject kernel job counts outside 1–2. The
 launcher itself confines QEMU threads to at most two host CPUs. Set
 `GENTOO_HOST_CPUSET` or use `taskset` when you need specific cores on a shared host.

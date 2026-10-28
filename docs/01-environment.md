@@ -16,7 +16,7 @@ through. That vCPU count describes the historical first run; the current
 launchers cap new guests at two vCPUs. The full current setup procedure is in
 [09-reproduce.md](09-reproduce.md).
 
-## Two launchers
+## Base VM launchers
 
 - `scripts/launch-vm.sh` boots the live ISO by direct kernel boot (`-kernel` and `-initrd` extracted
   from the ISO) with `console=ttyS0`, so the live environment is reachable on a serial socket. It also
@@ -32,7 +32,7 @@ so reboot persistence can be tested.
 
 ## Shared-host resource gate
 
-All four repository VM launchers now call
+All five repository VM launchers now call
 [`run-limited-vm.py`](../scripts/run-limited-vm.py) immediately before QEMU.
 It rejects a guest above two vCPUs, selects at most two host CPUs, and
 executes QEMU with `nice` at least 10. It prefers CPUs 10 and 11 when both
@@ -55,7 +55,7 @@ On the loaded shared host, the launchers' 16 GiB guest default may be
 rejected. Keep enough RAM for the intended build workload before lowering
 `GENTOO_MEMORY_MB`. This check does not reserve memory against concurrent
 processes or impose a host RSS limit after launch. It never signals existing
-VMs. Manually issued QEMU commands outside these four launchers still need
+VMs. Manually issued QEMU commands outside these launchers still need
 their own CPU affinity, priority and memory review.
 
 ## Reaching the guest
