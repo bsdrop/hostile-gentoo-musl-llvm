@@ -162,12 +162,52 @@ file and renamed to the already verified A UKI while B.efi remained unchanged.
 The A-current/default read-only ESP
 pair gate then passed with A fallback and B candidate.
 
+## Rejected B candidate and A recovery
+
+In the disposable VM only, one bit at file offset `0x30000` in B.efi's PE
+`.linux` section was changed. The independent PE verifier rejected the copy
+even when supplied its new whole-file SHA-256
+`88badac3af45239d949216dbe80823c18f2981f872ae475650d505f2da1aac13`.
+The intact B UKI, SHA-256
+`e2de7e649f493462bddc3b155b259e191f2294aa514ca15151667961c44896d3`,
+was held temporarily in encrypted guest state. Only the trial ESP's B.efi
+was replaced; A.efi and the removable fallback still matched A SHA-256
+`537997766e41ca899f44c4d5e281b4ff7cd1d6a52555083a2701d13650bb81c6`.
+The read-only A/B ESP pair gate rejected the altered B candidate.
+
+With A first in BootOrder, `BootNext=0005` requested the altered B. OVMF
+reported `Access Denied -- rejected probably by Secure Boot` for Boot0005,
+then loaded Boot0006. BootNext was consumed. A reached
+`BootCurrent=0006`, unlocked LUKS, mounted the verified root, and accepted a
+`sysadm_u:sysadm_r:sysadm_t` login with SELinux Enforcing. The complete A
+ISO live gate passed after recovery: exact own PK/KEK/db, A UKI and manifest,
+dm-verity root, audit enabled/lost=0, 13 signed in-tree modules, and reviewed
+encrypted state mounts. This proves the tested *signature-rejected B* path
+under this OVMF configuration. It does not prove rollback after a validly
+signed kernel hangs or a userspace update fails.
+
+The intact B backup was hash checked and copied through a synchronized
+temporary ESP file, hash checked again, and renamed into B.efi. The ESP was
+remounted read-only. A.efi and fallback still matched A; B.efi matched the
+original B digest. The strict read-only ESP pair gate passed with A current
+and default, B candidate, and A fallback. The temporary guest backup was
+removed. BootOrder remained `0006,0005,0003,0000,0001,0002,0004`, with no
+BootNext left. The guest shut down through OpenRC and QEMU exited normally.
+
+On the stopped trial varstore, the host exact-own-key verifier passed again.
+The temporary printable key was proven to unlock **slot 3** on each of the
+stopped, writable A staging and A/B trial root clones. It then removed that
+key from each clone; both now show only LUKS slots 0–2, and a slot-3 test
+unlock fails. The printable secret was unlinked from host tmpfs. The sealed,
+read-only *pre-publish evidence snapshot* still contains its historical
+slot-3 header. It was not mutated; its corresponding temporary secret has
+been retired. Do not use that snapshot as a deployable root image.
+
 ## Pending acceptance evidence
 
-- Test a failed one-shot B attempt returning to the promoted A slot, then
-  restore the valid B UKI and recheck the A/B ESP and firmware state.
-- Verify postboot OVMF, ESP and LUKS state, remove only the clone's temporary
-  LUKS keyslot and unlink the printable trial unlock secret from tmpfs.
-
-No failed-candidate recovery, automatic watchdog reset, application-state
-rollback or real physical-host result is claimed yet.
+The restored ESP pair passed the guest's read-only gate before orderly
+shutdown. On the stopped ESP, a read-only loop mount confirmed GPT PARTUUID,
+the exact five-file FAT inventory, A/B/fallback hashes, and independent PE
+signature/payload gates for both UKIs. The mount and loop were detached.
+Automatic watchdog reset, application-state rollback, and real physical-host
+results remain unverified.

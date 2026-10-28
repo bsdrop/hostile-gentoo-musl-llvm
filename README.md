@@ -54,7 +54,7 @@ The [project guide](docs/00-overview.md) separates runnable steps from VM eviden
 
 ## Current validation boundary
 
-The refreshed musl VM completed the full-LTO rebuild and booted an own-key signed UKI from LUKS2 with strict SELinux Enforcing ([validation](docs/11-refresh-validation.md), [boot path](docs/12-secureboot-luks.md)). The physical-profile B service passed a complete host pre-sign audit ([record](artifacts/physical-verity-host-presign-gate-20261028.md)). Under one new disposable own-key db, B passed its full VM live gate and A passed one-shot and promoted-default boots with full live gates ([handoff](artifacts/physical-service-ab-ownkey-handoff-20261028.md)). Failed-candidate recovery and physical Intel, AMD or NVIDIA boots remain unverified.
+The refreshed musl VM completed the full-LTO rebuild and booted an own-key signed UKI from LUKS2 with strict SELinux Enforcing ([validation](docs/11-refresh-validation.md), [boot path](docs/12-secureboot-luks.md)). The physical-profile B service passed a complete host pre-sign audit ([record](artifacts/physical-verity-host-presign-gate-20261028.md)). Under one new disposable own-key db, B passed its full VM live gate and A passed one-shot and promoted-default boots with full live gates. A then recovered after OVMF rejected a deliberately corrupted B UKI; the intact B was restored and the A/B ESP gate passed ([handoff](artifacts/physical-service-ab-ownkey-handoff-20261028.md)). Validly signed boot failures, application-state rollback and physical Intel, AMD or NVIDIA boots remain unverified.
 
 ## Repo layout
 
