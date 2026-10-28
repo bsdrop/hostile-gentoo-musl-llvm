@@ -215,3 +215,11 @@ independent host pins. Its JSON report SHA-256 was
 its error log was empty. This UKI is still only a private host output: it
 has not been placed on an ESP or booted, and the same new-key B UKI is not
 yet signed.
+
+A one-byte-changed **copy** of the A UKI had SHA-256
+`7506cc8ee475baf60144244694eaa7c7bf5354257f915ccbb916ae1211466026`.
+Even when that altered digest was supplied as the expected whole-file pin,
+the independent postcopy verifier rejected the PE signature with `Hash
+doesn't match image` and produced no success report. The changed copy was
+removed; the original A UKI still hashed to
+`537997766e41ca899f44c4d5e281b4ff7cd1d6a52555083a2701d13650bb81c6`.
