@@ -35,9 +35,9 @@ so reboot persistence can be tested.
 All four repository VM launchers now call
 [`run-limited-vm.py`](../scripts/run-limited-vm.py) immediately before QEMU.
 It rejects a guest above two vCPUs, selects at most two host CPUs, and
-executes QEMU with `nice` at least 10. On this server it selects CPUs 4 and 5
-when both are allowed by the caller's current affinity; on another machine
-it uses the first two allowed CPUs. Set `GENTOO_HOST_CPUSET=4,5` to require
+executes QEMU with `nice` at least 10. It prefers CPUs 10 and 11 when both
+are allowed by the caller's current affinity; otherwise it uses the first
+two allowed CPUs. Set `GENTOO_HOST_CPUSET=10,11` to require
 an explicit one- or two-CPU selection. Unavailable, duplicate and larger
 sets fail before launch.
 

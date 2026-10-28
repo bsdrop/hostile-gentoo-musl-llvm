@@ -43,14 +43,15 @@ scripts/launch-vm.sh
 
 On a shared server, cap the **host** CPU used by QEMU when launching any of the
 VM scripts. For example, replace the last command with
-`nice -n 10 taskset -c 4,5 env GENTOO_CPUS=2 scripts/launch-vm.sh` after choosing
+`nice -n 10 taskset -c 10,11 env GENTOO_CPUS=2 scripts/launch-vm.sh` after choosing
 two suitable physical cores for that host. `GENTOO_CPUS` controls the virtual CPU
 count; the `taskset` mask limits where all QEMU threads can run. The 2026-10-25
 validation VM was initially restricted to one host logical CPU, then raised to
 two distinct physical cores while its LLVM rebuild remained active.
 All four launchers now reject `GENTOO_CPUS` outside 1–2, and `install.sh`
 and `prepare-luks-source.sh` reject kernel job counts outside 1–2. The
-`taskset` mask remains necessary to constrain QEMU threads on a shared host.
+launcher itself confines QEMU threads to at most two host CPUs. Set
+`GENTOO_HOST_CPUSET` or use `taskset` when you need specific cores on a shared host.
 `config/make.conf` defaults to two build jobs and one concurrent Portage job; set
 `GENTOO_BUILD_JOBS` and `GENTOO_EMERGE_JOBS` through `/etc/portage/hardware.conf`;
 pass `GENTOO_KERNEL_JOBS=1` to use fewer kernel jobs. Neither guest job setting caps total

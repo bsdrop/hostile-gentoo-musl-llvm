@@ -78,7 +78,7 @@ def select_cpus(allowed: set[int], explicit: str | None) -> tuple[int, ...]:
     if not allowed:
         raise ResourceError("no host CPUs are available to this process")
     if explicit is None:
-        selected = (4, 5) if {4, 5} <= allowed else tuple(sorted(allowed)[:2])
+        selected = (10, 11) if {10, 11} <= allowed else tuple(sorted(allowed)[:2])
     else:
         names = explicit.split(",")
         if not 1 <= len(names) <= 2 or any(not re.fullmatch(r"[0-9]+", name) for name in names):

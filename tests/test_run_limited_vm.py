@@ -23,10 +23,14 @@ class VmAdmissionTests(unittest.TestCase):
 
     def test_small_guest_uses_two_preferred_host_cores_and_reserve(self):
         report = MODULE.admission(4096, 1, self.memory, self.cpus, None, None, None)
-        self.assertEqual(report["host_cpus"], [4, 5])
+        self.assertEqual(report["host_cpus"], [10, 11])
         self.assertGreaterEqual(report["reserve_mib"], 4096)
         self.assertGreaterEqual(report["available_mib"] - report["guest_memory_mib"],
                                 report["reserve_mib"])
+
+    def test_falls_back_to_available_cpus_and_respects_explicit_mask(self):
+        self.assertEqual(MODULE.select_cpus({0, 2, 4, 5}, None), (0, 2))
+        self.assertEqual(MODULE.select_cpus(self.cpus, "4,5"), (4, 5))
 
     def test_cgroup_limit_and_oversized_cpuset_are_rejected(self):
         with self.assertRaises(MODULE.ResourceError):

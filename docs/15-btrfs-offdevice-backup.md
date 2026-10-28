@@ -124,7 +124,7 @@ record. For a new generation, review and publish a new exact-name profile
 before using it in recovery.
 
 ```sh
-taskset -c 4,5 nice -n 10 python3 scripts/publish-recovery-bundle.py \
+taskset -c 10,11 nice -n 10 python3 scripts/publish-recovery-bundle.py \
   "$BUNDLE_DIR" --profile "$TRUSTED_PROFILE" \
   --signing-key "$BACKUP_SIGN_KEY"
 ```
@@ -153,7 +153,7 @@ filesystem UUIDs before creating the subvolume, authenticates the source, uses
 `ro=true`, checks that a write fails, and verifies the sealed result:
 
 ```sh
-taskset -c 4,5 nice -n 10 scripts/seal-recovery-bundle-btrfs.sh \
+taskset -c 10,11 nice -n 10 scripts/seal-recovery-bundle-btrfs.sh \
   --source "$BUNDLE_DIR" --destination "$SEALED_DIR" \
   --profile "$TRUSTED_PROFILE"
 ```
@@ -221,7 +221,7 @@ From a **trusted checkout**, verify before extracting or executing anything
 from the backup disk:
 
 ```sh
-taskset -c 4,5 nice -n 10 python3 scripts/verify-recovery-bundle.py \
+taskset -c 10,11 nice -n 10 python3 scripts/verify-recovery-bundle.py \
   "$BACKUP_DIR"
 ```
 
@@ -250,7 +250,7 @@ signatures and all payload hashes before comparing the digest carried in
 signed root metadata with the authenticated home manifest:
 
 ```sh
-taskset -c 4,5 nice -n 10 python3 scripts/verify-recovery-pair.py \
+taskset -c 10,11 nice -n 10 python3 scripts/verify-recovery-pair.py \
   "$ROOT_BACKUP_DIR" "$HOME_BACKUP_DIR" \
   --root-profile config/backup/keyed-root-20261027.files \
   --home-profile config/backup/keyed-home-20261027.files
@@ -307,7 +307,7 @@ authenticates all three bundles, checks the root/home pairing, verifies zero
 padding and calls `veritysetup verify` for both trees:
 
 ```sh
-taskset -c 4,5 nice -n 10 python3 scripts/verify-recovery-verity.py \
+taskset -c 10,11 nice -n 10 python3 scripts/verify-recovery-verity.py \
   "$ROOT_BACKUP_DIR" "$HOME_BACKUP_DIR" "$VERITY_SIDECAR_DIR"
 ```
 
@@ -426,7 +426,7 @@ the previous 18 files. Verify it from a trusted checkout with the reviewed
 profile:
 
 ```sh
-taskset -c 4,5 nice -n 10 python3 scripts/verify-recovery-bundle.py \
+taskset -c 10,11 nice -n 10 python3 scripts/verify-recovery-bundle.py \
   --profile config/backup/offdevice-verity-20261026.files "$BUNDLE_V4"
 ```
 
