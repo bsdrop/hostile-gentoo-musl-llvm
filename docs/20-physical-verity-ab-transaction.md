@@ -12,8 +12,11 @@ mode checks the live read-only dm-verity root, independently supplied root
 hash and encrypted read-only image store before changing UEFI selection.
 [`publish-uki-slot.sh`](../scripts/publish-uki-slot.sh) has the same explicit
 mode for an already verified, host-signed inactive UKI staged on private
-tmpfs. Both modes have synthetic negative tests; they still need real A/B
-VM runs and the separate complete live acceptance gate before promotion. An
+tmpfs. Both helpers require the exact standard-GUID `SecureBoot` and
+`SetupMode` efivarfs values and reject a same-named variable under another
+GUID or malformed attributes. Both modes have synthetic negative tests;
+they still need real A/B VM runs and the separate complete live acceptance
+gate before promotion. An
 [unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
 has since passed the archive and manifest gates. A separate A host signer
 gate and unsigned export exist, while the B signer remains B-only and the
