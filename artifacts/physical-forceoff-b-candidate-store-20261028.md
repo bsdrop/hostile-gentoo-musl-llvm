@@ -217,3 +217,13 @@ manifest, storage UUIDs and the same verity root hash. The six-file
 The encrypted store does not yet contain a new A subvolume, and no A UKI
 has been signed or booted. This is preparation for establishing a genuinely
 booted known-good A, not evidence that recovery already works.
+
+The new [A host auditor](../scripts/audit-physical-forceoff-a-bootstrap-presign.py)
+and `--physical-forceoff-a-bootstrap` signer route are separate from the
+older A trial. A private encrypted-Btrfs A audit bundle now contains only
+mode-`0400` `root.ext4` and `root.hash`: the large image reflinks the new B
+candidate, while the tree is an independent bytewise copy with fs-verity
+measurement `7e7d413687b5182d9a7729702a1620dafc984aba2f7f18e142017cf36abbce32`.
+The bundle is `ro=true`; two full cold reads of its tree and the new A
+auditor's manifest, storage and fs-verity preflight passed. Its two complete
+32 GiB audit passes and an A store snapshot remain pending.
