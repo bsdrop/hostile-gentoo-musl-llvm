@@ -2,9 +2,15 @@
 # Publish a host-verified signed UKI into the inactive slot of a booted guest.
 set -euo pipefail
 usage() {
-  echo "Usage: $0 A|B STAGED_EFI NEW_SHA256 KNOWN_SHA256 OLD_SLOT_SHA256|absent" >&2
+  echo "Usage: $0 [--physical-verity-root ROOT_HASH] A|B STAGED_EFI NEW_SHA256 KNOWN_SHA256 OLD_SLOT_SHA256|absent" >&2
   exit 2
 }
+physical_root_hash=''
+if [[ ${1:-} == --physical-verity-root ]]; then
+  [[ $# -eq 7 && $2 =~ ^[0-9a-f]{64}$ ]] || usage
+  physical_root_hash=$2
+  shift 2
+fi
 [[ $# -eq 5 ]] || usage
 slot=$1 staged=$2 new_sha=$3 known_sha=$4 old_sha=$5
 [[ $slot == A || $slot == B ]] || usage
@@ -25,9 +31,42 @@ efi_flag() {
 efi_flag SecureBoot 1 && efi_flag SetupMode 0 || { echo 'Secure Boot is not enforced' >&2; exit 1; }
 [[ $(getenforce) == Enforcing ]] || { echo 'SELinux is not enforcing' >&2; exit 1; }
 [[ $(findmnt -no FSTYPE /boot) == vfat ]] || { echo 'ESP is not mounted at /boot' >&2; exit 1; }
-root_source=$(findmnt -no SOURCE /)
-[[ $(readlink -f "${root_source%%\[*}") == $(readlink -f /dev/mapper/cryptroot) ]] &&
-  cryptsetup status cryptroot >/dev/null || { echo 'Encrypted root is not active' >&2; exit 1; }
+physical_root_active() {
+  local expected=$1 root_source root_options store_source store_options status field value
+  command -v veritysetup >/dev/null || { echo 'Missing veritysetup' >&2; return 1; }
+  root_source=$(findmnt -no SOURCE /)
+  root_options=$(findmnt -no OPTIONS /)
+  [[ $(readlink -f "${root_source%%\[*}") == \
+     $(readlink -f /dev/mapper/gentooshit-physical-verified-root) &&
+     $(findmnt -no FSTYPE /) == ext4 &&
+     ,$root_options, == *,ro,* && ,$root_options, == *,norecovery,* ]] || {
+    echo 'Root is not the read-only physical dm-verity mount' >&2; return 1
+  }
+  status=$(veritysetup status gentooshit-physical-verified-root) || return 1
+  for field in 'type:VERITY' 'status:verified' 'mode:readonly' "root hash:$expected"; do
+    value=${field#*:}
+    field=${field%%:*}
+    [[ $(grep -Eic "^[[:space:]]*${field}:[[:space:]]*${value}[[:space:]]*$" <<< "$status") -eq 1 ]] || {
+      echo "Physical dm-verity $field differs from the independent root pin" >&2; return 1
+    }
+  done
+  store_source=$(findmnt -no SOURCE /run/gentooshit-physical-verity-store)
+  store_options=$(findmnt -no OPTIONS /run/gentooshit-physical-verity-store)
+  [[ $(readlink -f "${store_source%%\[*}") == $(readlink -f /dev/mapper/cryptroot) &&
+     $(findmnt -no FSTYPE /run/gentooshit-physical-verity-store) == btrfs &&
+     ,$store_options, == *,ro,* && ,$store_options, == *,nosuid,* &&
+     ,$store_options, == *,nodev,* && ,$store_options, == *,noexec,* ]] &&
+    cryptsetup status cryptroot >/dev/null || {
+    echo 'Encrypted physical image store is not the reviewed read-only mount' >&2; return 1
+  }
+}
+if [[ -n $physical_root_hash ]]; then
+  physical_root_active "$physical_root_hash" || exit 1
+else
+  root_source=$(findmnt -no SOURCE /)
+  [[ $(readlink -f "${root_source%%\[*}") == $(readlink -f /dev/mapper/cryptroot) ]] &&
+    cryptsetup status cryptroot >/dev/null || { echo 'Encrypted root is not active' >&2; exit 1; }
+fi
 [[ -f $staged && ! -L $staged && -s $staged && $(stat -c %u "$staged") == 0 &&
    $(findmnt -T "$staged" -no FSTYPE) == tmpfs ]] || {
   echo 'Staged UKI must be a root-owned regular file on tmpfs' >&2; exit 1

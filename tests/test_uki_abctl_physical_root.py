@@ -8,8 +8,9 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "scripts/uki-abctl.sh"
-PHYSICAL = re.search(r"^physical_root_active\(\) \{\n.*?^\}", SOURCE.read_text(),
-                     re.MULTILINE | re.DOTALL)
+PUBLISH_SOURCE = Path(__file__).resolve().parents[1] / "scripts/publish-uki-slot.sh"
+PHYSICAL = [re.search(r"^physical_root_active\(\) \{\n.*?^\}", path.read_text(),
+                      re.MULTILINE | re.DOTALL) for path in (SOURCE, PUBLISH_SOURCE)]
 HASH = "e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c"
 STATUS = f"type: VERITY\nstatus: verified\nmode: readonly\nroot hash: {HASH}"
 DEFAULTS = {
@@ -25,11 +26,17 @@ DEFAULTS = {
 
 
 class PhysicalRootGateTests(unittest.TestCase):
-    def check(self, **overrides: str) -> subprocess.CompletedProcess[str]:
-        self.assertIsNotNone(PHYSICAL)
+    def test_boot_control_and_publication_use_the_same_root_gate(self):
+        self.assertTrue(all(function is not None for function in PHYSICAL))
+        self.assertEqual(PHYSICAL[0].group(), PHYSICAL[1].group())
+
+    def check(self, **overrides: str) -> list[subprocess.CompletedProcess[str]]:
         values = DEFAULTS | overrides
         setup = "\n".join(f"{key}={shlex.quote(value)}" for key, value in values.items())
-        script = f"""set -euo pipefail
+        results = []
+        for function in PHYSICAL:
+            self.assertIsNotNone(function)
+            script = f"""set -euo pipefail
 {setup}
 findmnt() {{
   case "$2:$3" in
@@ -45,14 +52,16 @@ findmnt() {{
 readlink() {{ [[ $1 == -f ]] && printf '%s\\n' "$2"; }}
 veritysetup() {{ [[ $1 == status ]] && printf '%s\\n' "$TEST_VERITY_STATUS"; }}
 cryptsetup() {{ [[ $1 == status && $2 == cryptroot && $TEST_CRYPT == 1 ]]; }}
-{PHYSICAL.group()}
+{function.group()}
 physical_root_active {HASH}
 """
-        return subprocess.run(["bash", "-c", script], text=True, capture_output=True,
-                              check=False)
+            results.append(subprocess.run(["bash", "-c", script], text=True,
+                                          capture_output=True, check=False))
+        return results
 
     def test_verified_root_and_encrypted_store_pass(self):
-        self.assertEqual(self.check().returncode, 0)
+        for result in self.check():
+            self.assertEqual(result.returncode, 0)
 
     def test_unverified_root_or_mismatched_hash_fails(self):
         for override in (
@@ -65,7 +74,8 @@ physical_root_active {HASH}
                 {"TEST_VERITY_STATUS": STATUS.replace("verified", "corrupt")},
         ):
             with self.subTest(override=override):
-                self.assertNotEqual(self.check(**override).returncode, 0)
+                for result in self.check(**override):
+                    self.assertNotEqual(result.returncode, 0)
 
     def test_untrusted_store_or_inactive_luks_fails(self):
         for override in (
@@ -76,7 +86,8 @@ physical_root_active {HASH}
                 {"TEST_CRYPT": "0"},
         ):
             with self.subTest(override=override):
-                self.assertNotEqual(self.check(**override).returncode, 0)
+                for result in self.check(**override):
+                    self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

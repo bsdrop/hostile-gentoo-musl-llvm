@@ -10,8 +10,10 @@ are fixed to `@physical-service-B`. The ordinary mode of
 `cryptroot` filesystem. Its explicit `--physical-verity-root ROOT_HASH`
 mode checks the live read-only dm-verity root, independently supplied root
 hash and encrypted read-only image store before changing UEFI selection.
-That mode has synthetic negative tests; it still needs a real A/B VM run
-and the separate complete live acceptance gate before promotion. An
+[`publish-uki-slot.sh`](../scripts/publish-uki-slot.sh) has the same explicit
+mode for an already verified, host-signed inactive UKI staged on private
+tmpfs. Both modes have synthetic negative tests; they still need real A/B
+VM runs and the separate complete live acceptance gate before promotion. An
 [unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
 has since passed the archive and manifest gates. A separate A host signer
 gate and unsigned export exist, while the B signer remains B-only and the
