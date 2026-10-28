@@ -215,6 +215,14 @@ PK and KEK private keys were then retired from tmpfs. The db private key
 remains only in owner-only tmpfs until both reviewed UKIs can be signed;
 no UKI has been signed from this hierarchy yet.
 
+The fresh test ESP is a private 256 MiB GPT disk with one 128 MiB FAT32
+EFI System Partition at LBA 2048, PARTUUID
+`0b07d76c-2d8a-43be-975e-0c10a77f8efa`. Its FAT UUID is `643F-16EC`.
+`sfdisk`, `parted`, `blkid` and a complete partition-image byte comparison
+agreed on the layout. The blank pre-UKI ESP SHA-256 is
+`349210a9d66477846fac8a064c983cef1d8d2219bf606b671a08642751ac5896`;
+it contains no signed UKI yet.
+
 Both real six-file exports were passed to the physical UKI signer with this
 db certificate and an intentionally absent audit bundle. B and A each
 passed the new physical kernel configuration, embedded bzImage config and
