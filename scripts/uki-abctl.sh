@@ -152,11 +152,24 @@ fi
 
 candidate_slot=A
 [[ $known_slot == A ]] && candidate_slot=B
+boot_headers() {
+  local raw=$1 next_count
+  [[ $(grep -Eic '^BootCurrent:' <<< "$raw") -eq 1 &&
+     $(grep -Eic '^BootOrder:' <<< "$raw") -eq 1 ]] || return 1
+  current=$(sed -n 's/^BootCurrent: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$raw")
+  order=$(sed -n 's/^BootOrder: \([0-9A-Fa-f,]*\)$/\U\1/p' <<< "$raw")
+  [[ $current =~ ^[0-9A-F]{4}$ &&
+     $order =~ ^[0-9A-F]{4}(,[0-9A-F]{4})*$ ]] || return 1
+  next_count=$(grep -Eic '^BootNext:' <<< "$raw" || true)
+  [[ $next_count -le 1 ]] || return 1
+  next=''
+  if [[ $next_count -eq 1 ]]; then
+    next=$(sed -n 's/^BootNext: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$raw")
+    [[ $next =~ ^[0-9A-F]{4}$ ]] || return 1
+  fi
+}
 state=$(efibootmgr -v)
-current=$(sed -n 's/^BootCurrent: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$state")
-next=$(sed -n 's/^BootNext: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$state")
-order=$(sed -n 's/^BootOrder: \([0-9A-Fa-f,]*\)$/\U\1/p' <<< "$state")
-[[ $current =~ ^[0-9A-F]{4}$ && -n $order ]] || { echo 'Cannot read UEFI boot state' >&2; exit 1; }
+boot_headers "$state" || { echo 'UEFI boot headers are missing, duplicated or malformed' >&2; exit 1; }
 
 entry_matches() {
   local id=$1 slot=$2 line

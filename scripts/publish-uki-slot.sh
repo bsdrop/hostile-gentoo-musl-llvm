@@ -156,11 +156,37 @@ esp_start_lba=$((esp_start_sectors * 512 / esp_logical))
 esp_size_lba=$((esp_size_sectors * 512 / esp_logical))
 printf -v esp_start_hex '0x%x' "$esp_start_lba"
 printf -v esp_size_hex '0x%x' "$esp_size_lba"
+boot_headers() {
+  local raw=$1 next_count
+  [[ $(grep -Eic '^BootCurrent:' <<< "$raw") -eq 1 &&
+     $(grep -Eic '^BootOrder:' <<< "$raw") -eq 1 ]] || return 1
+  current=$(sed -n 's/^BootCurrent: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$raw")
+  order=$(sed -n 's/^BootOrder: \([0-9A-Fa-f,]*\)$/\U\1/p' <<< "$raw")
+  [[ $current =~ ^[0-9A-F]{4}$ &&
+     $order =~ ^[0-9A-F]{4}(,[0-9A-F]{4})*$ ]] || return 1
+  next_count=$(grep -Eic '^BootNext:' <<< "$raw" || true)
+  [[ $next_count -le 1 ]] || return 1
+  next=''
+  if [[ $next_count -eq 1 ]]; then
+    next=$(sed -n 's/^BootNext: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$raw")
+    [[ $next =~ ^[0-9A-F]{4}$ ]] || return 1
+  fi
+}
 state=$(efibootmgr -v)
-[[ $state != *'BootNext:'* ]] || { echo 'Clear a pending BootNext before publishing' >&2; exit 1; }
-current=$(sed -n 's/^BootCurrent: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$state")
-order=$(sed -n 's/^BootOrder: \([0-9A-Fa-f,]*\)$/\U\1/p' <<< "$state")
-[[ $current =~ ^[0-9A-F]{4}$ && ${order%%,*} == "$current" ]] || {
+boot_headers "$state" || { echo 'UEFI boot headers are missing, duplicated or malformed' >&2; exit 1; }
+parse_unique_order() {
+  local value=$1 id
+  local -A seen=()
+  [[ $value =~ ^[0-9A-F]{4}(,[0-9A-F]{4})*$ ]] || return 1
+  IFS=, read -r -a ids <<< "$value"
+  for id in "${ids[@]}"; do
+    [[ -z ${seen[$id]+yes} ]] || return 1
+    seen[$id]=1
+  done
+}
+parse_unique_order "$order" || { echo 'BootOrder is malformed or has duplicate entries' >&2; exit 1; }
+[[ -z $next ]] || { echo 'Clear a pending BootNext before publishing' >&2; exit 1; }
+[[ ${order%%,*} == "$current" ]] || {
   echo 'Current boot is not the default entry' >&2; exit 1
 }
 entry_matches() {
