@@ -12,7 +12,9 @@ PUBLISH_SOURCE = Path(__file__).resolve().parents[1] / "scripts/publish-uki-slot
 PHYSICAL = [re.search(r"^physical_root_active\(\) \{\n.*?^\}", path.read_text(),
                       re.MULTILINE | re.DOTALL) for path in (SOURCE, PUBLISH_SOURCE)]
 HASH = "e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c"
-STATUS = f"type: VERITY\nstatus: verified\nmode: readonly\nroot hash: {HASH}"
+STATUS = ("type: VERITY\nstatus: verified\nmode: readonly\n"
+          "hash name: sha256\nhash type: 1\ndata block: 4096\n"
+          f"hash block: 4096\nhash offset: 0\nroot hash: {HASH}")
 DEFAULTS = {
     "TEST_ROOT_SOURCE": "/dev/mapper/gentooshit-physical-verified-root",
     "TEST_ROOT_FSTYPE": "ext4",
@@ -72,6 +74,10 @@ physical_root_active {HASH}
                 {"TEST_VERITY_STATUS": STATUS.replace(HASH, "0" * 64)},
                 {"TEST_VERITY_STATUS": STATUS + f"\nroot hash: {HASH}"},
                 {"TEST_VERITY_STATUS": STATUS.replace("verified", "corrupt")},
+                {"TEST_VERITY_STATUS": STATUS.replace("hash name: sha256",
+                                                      "hash name: sha1")},
+                {"TEST_VERITY_STATUS": STATUS.replace("data block: 4096",
+                                                      "data block: 1024")},
         ):
             with self.subTest(override=override):
                 for result in self.check(**override):

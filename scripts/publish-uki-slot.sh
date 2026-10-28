@@ -43,7 +43,9 @@ physical_root_active() {
     echo 'Root is not the read-only physical dm-verity mount' >&2; return 1
   }
   status=$(veritysetup status gentooshit-physical-verified-root) || return 1
-  for field in 'type:VERITY' 'status:verified' 'mode:readonly' "root hash:$expected"; do
+  for field in 'type:VERITY' 'status:verified' 'mode:readonly' \
+      'hash name:sha256' 'hash type:1' 'data block:4096' 'hash block:4096' \
+      'hash offset:0' "root hash:$expected"; do
     value=${field#*:}
     field=${field%%:*}
     [[ $(grep -Eic "^[[:space:]]*${field}:[[:space:]]*${value}[[:space:]]*$" <<< "$status") -eq 1 ]] || {
