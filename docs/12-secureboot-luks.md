@@ -125,8 +125,10 @@ virt-fw-vars --input qemu-run/secureboot/OVMF_VARS.fd --print --verbose
 
 The enrollment helper extracts each certificate from its generated varstore and checks its SHA-256
 fingerprint against the corresponding local certificate before publishing the file. Expect exactly
-one local X.509 certificate each for PK, KEK, and db, `SecureBootEnable: ON`, and
-no Microsoft certificate. `virt-fw-vars` also creates a dummy dbx entry; it is not a maintained
+one local X.509 certificate each for PK, KEK, and db under their standard UEFI
+GUIDs, `SecureBootEnable: ON`, `CustomMode: off`, and no Microsoft certificate.
+The verifier rejects duplicate or wrong-GUID trust variables. `virt-fw-vars`
+also creates a dummy dbx entry; it is not a maintained
 revocation list.
 `launch-secure-disk.sh` reruns this exact-certificate check on the mutable varstore before each
 boot and refuses a missing or changed trust anchor, or an extra hash entry in `db`. A disposable
