@@ -109,25 +109,65 @@ An independent postcopy gate accepted its PE signature, kernel/config,
 initrd, B manifest, image UUID and dm-verity root under the same new db DER
 pin `68bfb03f00145353438dce03ae4be5c6285d6494c388d7f0cd2d23975c5ed983`.
 The A UKI passed its independent gate again after B signing. These checks
-prove the copied files, not an A/B boot under the new varstore.
+preceded the A/B boot under the new varstore recorded below.
+
+## Own-key VM boot and A promotion
+
+An old standalone QCOW2 was moved to encrypted external Btrfs only after its
+source and copy passed pinned SHA-256 and `qemu-img check`; the local source
+was then removed. The disposable PK/KEK/db private key directory was retired
+from host tmpfs after both UKIs and the new OVMF varstore passed their gates.
+The public certificates remain. This occurred **before** the first new-key
+VM boot.
+
+The first trial ESP publication failed before copying a UKI because this
+host's UDisks mount output omitted a punctuation mark expected by the
+private helper. The exact trial loop was unmounted and detached; the ESP
+then matched its pre-publish SHA-256 again. The helper was changed to read
+the loop and mount identities from `losetup` and `findmnt` and to clean up a
+mount even when output parsing fails. The second publication succeeded.
+The stopped ESP SHA-256 became
+`cbb1dd9fc5e60a6c6f0f225ad6c52d6b39551c18208913e56978e34edef3f905`.
+An independent read-only loop/mount inspection found exactly A.efi, B.efi,
+the B removable fallback and the two loader seed files. A and B passed their
+PE/payload postcopy gates from the ESP itself, and the loop was detached.
+
+The new-key OVMF first booted the B removable fallback as `BootCurrent=0003`.
+Serial login reached `sysadm_u:sysadm_r:sysadm_t`, SELinux Enforcing and the
+read-only dm-verity root. The guest hashed the complete CD-ROM ISO against
+`ceb9d8b9b61fc987014dcd25c3fae8c658a6adf9a04d85bbfccd25ae92e48835`
+before mounting and checking its 16-file bundle. The active firmware gate
+accepted the exact own PK/KEK/db with SecureBoot=1 and SetupMode=0.
+
+`efibootmgr -C` created B `Boot0005` and A `Boot0006` without changing the
+existing BootOrder. Both entries selected ESP PARTUUID
+`e1fe58c9-4732-4853-a083-894a9a2bf462`, partition 1, LBA start `0x800`,
+length `0x7f000`, and their own UKI paths. B was put first in BootOrder and
+rebooted as `BootCurrent=0005`. Its full ISO live gate passed with the
+expected new B UKI, own keys, strict/Enforcing SELinux, root hash
+`e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c`,
+13 signed in-tree modules, audit enabled/lost=0, and the reviewed encrypted
+state mounts. The read-only ESP pair gate accepted B current/default,
+A candidate and B fallback.
+
+With B still first and the fallback unchanged, `BootNext=0006` produced an
+A boot. BootNext disappeared, BootOrder remained B first and the A full live
+gate passed as `BootCurrent=0006` under its separate manifest. A was then
+moved to the front of BootOrder and rebooted as the default; its full live
+gate passed again. The serial LUKS automation needed two retries on this
+default reboot before a successful third entry, so console timing deserves
+follow-up; the authenticated A boot and live gate passed. After this default
+boot, the removable fallback was copied through a synchronized temporary
+file and renamed to the already verified A UKI while B.efi remained unchanged.
+The A-current/default read-only ESP
+pair gate then passed with A fallback and B candidate.
 
 ## Pending acceptance evidence
 
-- Unlink the disposable PK/KEK/db **private** keys from host tmpfs before boot;
-  keep the reviewed public certificates for firmware and PE verification.
-  The disposable VM launcher rejects a present private-key directory and
-  reruns both UKI postcopy gates before starting QEMU. Its preboot negative
-  test rejected the still-present directory without launching a VM.
-  Publish new-key B as both `B.efi` and removable fallback, then A as
-  `A.efi`. Inspect the stopped ESP and boot B under the new varstore before
-  changing UEFI order.
-- Establish explicit B and A Boot#### entries on the exact ESP GPT partition.
-  Trial A through one-shot BootNext while B remains the default/fallback;
-  run the live A dm-verity, own-key, SELinux, state and module gate before
-  promoting it. Reboot the promoted A and test a failed one-shot B attempt
-  returning to A after an operator or watchdog reset.
+- Test a failed one-shot B attempt returning to the promoted A slot, then
+  restore the valid B UKI and recheck the A/B ESP and firmware state.
 - Verify postboot OVMF, ESP and LUKS state, remove only the clone's temporary
   LUKS keyslot and unlink the printable trial unlock secret from tmpfs.
 
-No A boot, new-key B boot, automatic rollback or real physical-host result
-is claimed by this pre-publish record.
+No failed-candidate recovery, automatic watchdog reset, application-state
+rollback or real physical-host result is claimed yet.

@@ -24,10 +24,10 @@ gate and unsigned export exist, while the B signer remains B-only and the
 live postboot checker now has a separately pinned A mode. A read-only A
 image/tree snapshot was exported from a B-booted VM clone, passed the
 host pre-sign gate, and a new-key A UKI passed independent postcopy checks.
-That UKI has not been installed or booted; A is not yet a known-good slot.
 The [own-key A/B handoff record](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)
-tracks the stopped ESP/OVMF baseline and the evidence still needed before
-the first A boot.
+now records B's new-key live gate, A's one-shot and promoted-default live
+gates, and the A fallback rotation. Failed-candidate recovery, keyslot
+retirement and physical hardware still need separate evidence.
 
 ## Release identities and custody
 
@@ -76,8 +76,9 @@ a known-good boot.
 
 The existing [physical live gate](../scripts/verify-physical-verity-running-boot.py)
 proved the fixed B profile with `slot=B`, its B subvolume, B UKI path and B
-content marker. Its new A mode requires the independent A manifest/root
-pin and A EFI path, but has only synthetic tests so far. The
+content marker. Its A mode requires the independent A manifest/root pin and
+A EFI path; the new-key VM passed both one-shot and promoted-default live
+gates. The
 [`derive-physical-verity-initrd.py`](../scripts/derive-physical-verity-initrd.py)
 and [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
 now have an isolated A bootstrap mode with separate A state hooks; their
