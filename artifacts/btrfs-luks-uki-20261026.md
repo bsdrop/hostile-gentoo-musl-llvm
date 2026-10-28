@@ -113,3 +113,16 @@ copies of the same boot payload. Mutable userspace and Btrfs snapshots still
 need a coordinated update policy before calling rollback atomic. A subsequent
 [root-slot trial](btrfs-root-slot-20261026.md) tested separate `@` and
 `@trial` root contents with signed UKI selection.
+
+## Runtime image archive · 2026-10-28
+
+The stopped, self-contained `qemu-run/btrfs-luks-trial-20261026/btrfs-encrypted.qcow2`
+was moved to the private `legacy-qcow2-archive-20261028/` directory under
+the external encrypted Btrfs validation volume. The archive is mode 0400;
+its SHA-256 is
+`420efefdad6a882b730776ddbc9225a18c3ce109abf215704f8a102490c3fe62`.
+Before removing the local file, the copy matched the source hash and a full
+byte comparison, both images passed `qemu-img check`, and the source hash
+was rechecked. The archive has no QCOW2 backing file. Removing the local
+copy increased `/home` free space from 70 to 85 GiB. This is runtime
+storage housekeeping; the VM boot evidence above is unchanged.
