@@ -91,3 +91,30 @@ could not read root's authorized-keys file. The raw boot audit log still
 contained 21 enforced AVCs at inspection time, none
 targeting `portage_tmp_t`; eight were `cryptsetup`'s denied self-`getsched`
 requests. No allow rule was added. Neither original qcow2 was altered.
+
+## Live ISO migration preflight
+
+The migration's `--preflight` now reads saved `security.selinux` xattrs from
+the stopped source ext4 root, mounted `ro,noload`, before any destination
+write. It scans the installed `/etc`, `/usr` and `/opt` trees without following
+symlinks or crossing filesystems; it rejects both `portage_tmp_t` and absent
+labels in those trees. The source must also be configured for
+strict/enforcing SELinux and carry the exact reviewed Portage post-merge hook
+at `/etc/portage/bashrc`, owned by root with mode `0644`. The live ISO needs
+Python 3 for this check. The booted source still needs the current full
+verifier; this offline scan tests the temporary Portage label specifically.
+
+In a 2-vCPU Gentoo 2026-05-31 live ISO VM, the historical musl source was
+attached read-only as `/dev/vda` and a blank 60 GiB qcow2 as `/dev/vdb`.
+`migrate-to-luks.sh --preflight` exited 1 on **902** installed
+`portage_tmp_t` paths. A separate source reflink was relabeled, given the
+reviewed hook, rebooted and checked with the current `verify-guest.sh
+--final-kernel` (zero failures). With that clone attached read-only, the same
+preflight scanned **269,189** installed entries, reported zero temporary and
+zero missing labels, and exited 0. Replacing only the live ISO's shared
+reviewed-hook input with a modified copy made preflight exit 1 on a digest
+mismatch; the input was restored afterward. Neither test ran `--wipe`.
+The destination's first and last MiB had the same SHA-256 before and after
+both tests (`30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58`).
+The temporary source mounts were gone after each run. Both trial qcow2 files
+passed `qemu-img check` after VM shutdown; the disposable inputs were deleted.

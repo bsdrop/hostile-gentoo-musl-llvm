@@ -185,10 +185,15 @@ Use the runtime, port and SSH key for your own source VM. The result must be
 `0 checks failed`. A [2026-10-28 recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image)
 found that the historical image's installed old verifier passed despite
 hundreds of `portage_tmp_t` labels; the current verifier rejected them. The
-migration `--preflight` checks device layout and key custody, but does not
-audit every source file label. Its `rsync -aHAXS` copy preserves SELinux
-xattrs, including wrong ones. Relabel and reboot the source before migration
-if this current check fails; signed-module and dm-crypt changes also need
+migration `--preflight` mounts the stopped source read-only and rejects
+`portage_tmp_t` or absent labels under `/etc`, `/usr` and `/opt` before writing to the
+destination. It also requires the source's root-owned `/etc/portage/bashrc`
+to match the reviewed post-merge hook exactly. The [live ISO preflight
+record](../artifacts/selinux-postmerge-hook-20261026.md#live-iso-migration-preflight)
+includes a stale-source rejection and a clean-source pass. This narrow
+offline check does not replace the booted source verifier: `rsync -aHAXS`
+preserves other wrong SELinux xattrs too. Relabel and reboot the source if
+the current verifier fails; signed-module and dm-crypt changes also need
 verification on the running kernel.
 
 Create a new 60 GiB qcow2 in `qemu-run/secureboot/`, with private permissions; the migration

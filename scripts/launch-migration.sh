@@ -56,14 +56,16 @@ cleanup_share() {
   rm -rf -- "$SHARE"
 }
 trap cleanup_share EXIT
-mkdir -p "$SHARE/scripts" "$SHARE/config/hardware" "$SHARE/config/openrc"
+mkdir -p "$SHARE/scripts" "$SHARE/config/hardware" "$SHARE/config/openrc" "$SHARE/config/etc-portage"
 cp "$REPO/scripts/migrate-to-luks.sh" "$SHARE/scripts/"
+cp "$REPO/scripts/audit-source-selinux-labels.py" "$SHARE/scripts/"
 cp "$REPO/scripts/enable-live-ssh.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/build-secure-initrd.sh" "$REPO/scripts/install-signed-uki.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/stage-versioned-kernel.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/verify-module-signatures.py" "$SHARE/scripts/"
 cp "$REPO/config/hardware/physical-amd-r8169-modules.paths" "$SHARE/config/hardware/"
 cp "$REPO/config/openrc/gentooshit-btrfs-swap" "$SHARE/config/openrc/"
+cp "$REPO/config/etc-portage/bashrc" "$SHARE/config/etc-portage/"
 cp "$REPO/scripts/verify-secure-guest.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/verify-home-boundary.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/emerge-without-home.sh" "$SHARE/scripts/"

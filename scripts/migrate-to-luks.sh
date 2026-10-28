@@ -43,7 +43,7 @@ fi
 CMDLINE_TEMPLATE="$REPO/config/secure-boot.cmdline.template"
 [[ "$ROOT_FS" == ext4 ]] || CMDLINE_TEMPLATE="$REPO/config/secure-boot-btrfs.cmdline.template"
 [[ -s "$CMDLINE_TEMPLATE" ]] || { echo "Missing cmdline template: $CMDLINE_TEMPLATE" >&2; exit 1; }
-for tool in sgdisk partprobe udevadm blkid lsblk findmnt cryptsetup rsync sha256sum \
+for tool in sgdisk partprobe udevadm blkid lsblk findmnt cryptsetup rsync sha256sum python3 \
             mkfs.vfat mkswap tune2fs e2fsck ssh-keygen mktemp mount umount; do
   command -v "$tool" >/dev/null || { echo "Missing live tool: $tool" >&2; exit 1; }
 done
@@ -73,18 +73,44 @@ KEY_FILE="${GENTOO_LUKS_KEY_FILE:-/run/secure-migrate/luks-key}"
 [[ "$(findmnt -T "$KEY_FILE" -no FSTYPE)" == tmpfs ]] || {
   echo 'LUKS key file is not on tmpfs' >&2; exit 1
 }
-# A Btrfs destination must be bootable from the copied source. Catch a source
-# without its userspace tools or a built-in Btrfs kernel before wiping vdb.
+# The encrypted copy preserves source SELinux xattrs. Probe the stopped source
+# read-only before touching the destination, including for an ext4 target.
+probe_dir=$(mktemp -d /run/source-selinux-probe.XXXXXXXX)
+mkdir "$probe_dir/root" "$probe_dir/esp"
+cleanup_source_probe() {
+  local failed=0
+  if findmnt -M "$probe_dir/esp" >/dev/null; then umount "$probe_dir/esp" || failed=1; fi
+  if findmnt -M "$probe_dir/root" >/dev/null; then umount "$probe_dir/root" || failed=1; fi
+  rmdir "$probe_dir/esp" 2>/dev/null || failed=1
+  rmdir "$probe_dir/root" 2>/dev/null || failed=1
+  rmdir "$probe_dir" 2>/dev/null || failed=1
+  return "$failed"
+}
+trap 'cleanup_source_probe || echo "Source probe mounts need manual cleanup: $probe_dir" >&2' EXIT
+mount -o ro,noload "$SOURCE_ROOT" "$probe_dir/root"
+grep -qx 'SELINUXTYPE=strict' "$probe_dir/root/etc/selinux/config" &&
+grep -qx 'SELINUX=enforcing' "$probe_dir/root/etc/selinux/config" || {
+  echo 'Source root is not configured for strict/enforcing SELinux' >&2; exit 1
+}
+python3 -I "$REPO/scripts/audit-source-selinux-labels.py" "$probe_dir/root"
+source_bashrc="$probe_dir/root/etc/portage/bashrc"
+reviewed_bashrc="$REPO/config/etc-portage/bashrc"
+[[ -f "$source_bashrc" && ! -L "$source_bashrc" &&
+   $(stat -c '%u:%a' "$source_bashrc") == 0:644 &&
+   -f "$reviewed_bashrc" && ! -L "$reviewed_bashrc" ]] || {
+  echo 'Source Portage post-merge relabel hook is missing or has unsafe metadata' >&2
+  exit 1
+}
+source_digest=$(sha256sum "$source_bashrc")
+reviewed_digest=$(sha256sum "$reviewed_bashrc")
+[[ ${source_digest%% *} == "${reviewed_digest%% *}" ]] || {
+  echo 'Source Portage post-merge relabel hook differs from the reviewed repository input' >&2
+  exit 1
+}
+
+# A Btrfs destination also needs its userspace tools and a matching built-in
+# Btrfs kernel before the destination is wiped.
 if [[ "$ROOT_FS" == btrfs ]]; then
-  probe_dir=$(mktemp -d /run/secure-migrate/source-probe.XXXXXXXX)
-  mkdir "$probe_dir/root" "$probe_dir/esp"
-  cleanup_source_probe() {
-    umount "$probe_dir/esp" 2>/dev/null || true
-    umount "$probe_dir/root" 2>/dev/null || true
-    rmdir "$probe_dir/esp" "$probe_dir/root" "$probe_dir" 2>/dev/null || true
-  }
-  trap cleanup_source_probe EXIT
-  mount -o ro,noload "$SOURCE_ROOT" "$probe_dir/root"
   mount -o ro "$SOURCE_ESP" "$probe_dir/esp"
   [[ -x "$probe_dir/root/usr/bin/btrfs" ||
      -x "$probe_dir/root/usr/sbin/btrfs" ]] || {
@@ -95,10 +121,6 @@ if [[ "$ROOT_FS" == btrfs ]]; then
   [[ -x "$probe_dir/root/usr/bin/cryptsetup" ||
      -x "$probe_dir/root/usr/sbin/cryptsetup" ]] || {
     echo 'Source root lacks dracut or cryptsetup for an encrypted Btrfs boot' >&2; exit 1
-  }
-  grep -qx 'SELINUXTYPE=strict' "$probe_dir/root/etc/selinux/config" &&
-  grep -qx 'SELINUX=enforcing' "$probe_dir/root/etc/selinux/config" || {
-    echo 'Source root is not configured for strict/enforcing SELinux' >&2; exit 1
   }
   bootable_kernel=0
   for config in "$probe_dir/esp"/config-*-strict; do
@@ -116,9 +138,9 @@ if [[ "$ROOT_FS" == btrfs ]]; then
   ((bootable_kernel)) || {
     echo 'Source ESP lacks a matching strict kernel with built-in Btrfs and dm-crypt' >&2; exit 1
   }
-  cleanup_source_probe
-  trap - EXIT
 fi
+cleanup_source_probe
+trap - EXIT
 HEADER_BACKUP="$(dirname "$KEY_FILE")/luks-header.backup"
 [[ ! -e "$HEADER_BACKUP" ]] || { echo "Refusing to replace LUKS header backup: $HEADER_BACKUP" >&2; exit 1; }
 printf 'Source: %s (read-only), destination to wipe: %s, root FS: %s, key: %s\n' "$SOURCE" "$DEST" "$ROOT_FS" "$KEY_FILE"
