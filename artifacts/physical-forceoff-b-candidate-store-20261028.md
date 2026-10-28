@@ -345,5 +345,34 @@ original B hash rechecked. A mode-`0400` reflink baseline preserves the
 signed B bytes with zero exclusive extents.
 
 Both force-off UKIs are now signed and host-verified under the same disposable
-db. They have **not** been published to the blank ESP or booted. The db
-private key remains in tmpfs until the two-UKI retirement gate passes.
+db. The publication and key retirement below preceded any VM boot.
+
+### Stopped ESP publication and private-key retirement
+
+The two-UKI retirement preflight accepted both signed UKIs and the exact
+own-key OVMF varstore without deleting any key. The first publication
+attempt failed before copying a UKI because unprivileged host `blkid`
+returned no FAT UUID for its UDisks loop, while `lsblk` reported the pinned
+`643F-16EC`. The loop detached and the trial ESP still matched its blank
+baseline SHA-256
+`349210a9d66477846fac8a064c983cef1d8d2219bf606b671a08642751ac5896`.
+The private publisher now reads that UUID through `lsblk`, while retaining
+the whole-disk hash, PARTUUID, partition geometry and mounted FAT checks.
+
+Publication installed exactly `EFI/Gentoo/A.efi`, `EFI/Gentoo/B.efi` and
+the B `EFI/BOOT/BOOTX64.EFI` fallback. The stopped ESP SHA-256 became
+`05b3fb75b696da92c2903bd1e93ebebb7ee3811490d0e2d55c21185621285fdc`.
+The first read-only inspection reached a host permission refusal from
+`blockdev --getro`; kernel sysfs reported both loop and partition read-only.
+After switching that private check to sysfs, the independent read-only
+inspection accepted the exact GPT/FAT identifiers, three-file inventory,
+A/B/fallback hashes and both PE signatures and payloads. It unmounted and
+detached the loop, and the whole ESP digest stayed unchanged. A mode-`0400`
+preboot reflink of this **published** ESP matches the digest with zero
+exclusive extents.
+
+The actual retirement gate then repeated both UKI and OVMF checks and
+deleted only this trial's private signing directory from owner-only tmpfs.
+The directory is absent; public PK/KEK/db certificates remain. The separate
+temporary LUKS unlock key is still in tmpfs for the VM trial. Neither slot
+has booted under this new A/B varstore yet.
