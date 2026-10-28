@@ -254,8 +254,8 @@ snapshot of its sealed B subvolume. A has exactly two owner-only `0600`
 files, retains the `system_u:object_r:mnt_t` subvolume and
 `lvm_var_lib_t` file labels, and its tree SHA-256 matches the A manifest.
 The guest was strict Enforcing with zero lost audit records and shut down
-cleanly after closing the LUKS mapper. No A UKI has been signed or booted;
-the snapshot alone is not a known-good recovery baseline.
+cleanly after closing the LUKS mapper. At this staging point A was not
+signed or booted; the snapshot alone was not a known-good recovery baseline.
 
 The new [A host auditor](../scripts/audit-physical-forceoff-a-bootstrap-presign.py)
 and `--physical-forceoff-a-bootstrap` signer route are separate from the
@@ -270,8 +270,8 @@ SHA-256
 `e8ea0f79ec4f77c925e83f5b2b82a6d5fb8d79674d39333cf78a688bbc554ff9`.
 It records two complete 32 GiB SHA-256 and dm-verity passes, the pinned A
 manifest, data/tree SHA-256, root hash and tree fs-verity measurement. The
-bundle remained `ro=true`. **A has not been signed or booted from this
-result yet.**
+bundle remained `ro=true`. This audit preceded the A signature below;
+it did not itself prove an A boot.
 
 ### Prepared postcopy and live gates
 
@@ -279,8 +279,8 @@ The independent signed-UKI verifier now has force-off A/B profiles that
 require their respective new manifest pins; the live boot gate has a
 separate force-off mode requiring those pins, the new root hash and exact
 `B-20261028` content marker. The old A bootstrap mode remains separate.
-The host suite passed 226 tests after these changes. No signed UKI has
-passed either new gate yet.
+The host suite passed 226 tests after these changes. The A signed UKI
+subsequently passed the postcopy gate below; B remains pending.
 
 A private 16-file read-only ISO was staged for the later VM live gate. It
 contains the current verifier scripts, both manifests, exact module path
@@ -294,3 +294,26 @@ file matched the staged bundle byte for byte. A and B invocations reached
 the expected non-root refusal on the host after their internal checksum
 checks. The ISO still needs full guest hash verification before mounting
 and an actual live A/B boot result.
+
+### A own-key UKI and postcopy rejection
+
+With the A host audit complete, the A signer repeated both full 32 GiB
+SHA-256/dm-verity passes and accepted the same A manifest, tree measurement
+and root hash before signing under the disposable own-key db. It exited 0;
+its private log SHA-256 is
+`a9b04f4024914a1ad14dcae6a22682f206a7ffb771a6157f4112cab5b2e3c841`.
+The owner-only signed `A-forceoff.efi` is 24,001,920 bytes with SHA-256
+`17c4e2662dea205f3651b8c03139e2833562f7bebf3dd06c86706a122b07f678`.
+The separate postcopy gate accepted its PE signature, exact kernel/initrd
+sections, current db DER pin, A manifest and verity root; its JSON report
+SHA-256 is
+`5fa16451057e9c0192951f02aebffa6d381e5586f488b6dbca06d517a250f8ba`.
+
+A one-bit change at offset `0x30000` in a reflinked copy's PE `.linux`
+section gave the copy SHA-256
+`479647c05941fb3474b088ef3eb317d09b84d66124a215d37f83e50eab4f76da`.
+Even with that new whole-file digest supplied as the expected pin, the
+same postcopy gate rejected it at PE signature verification. The changed
+copy was removed after checking that the original A UKI digest remained
+unchanged. The db private key remains in tmpfs for B; A is not yet on the
+ESP or booted.
