@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import shutil
 import ssl
 import subprocess
 import tempfile
@@ -73,7 +72,11 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
 
     def use_config(self, config):
         destination = self.export / "kernel.config"
-        shutil.copyfile(config, destination)
+        source = Path(config).read_text()
+        self.assertIn("CONFIG_MODULE_FORCE_UNLOAD=y", source)
+        destination.write_text(source.replace(
+            "CONFIG_MODULE_FORCE_UNLOAD=y",
+            "# CONFIG_MODULE_FORCE_UNLOAD is not set"))
         destination.chmod(0o600)
         with (self.export / "SHA256SUMS").open("w") as manifest:
             for name in ("kernel", "kernel.config", "initramfs.img",
@@ -231,6 +234,23 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
             "--audit-fsverity-library", "/missing/libfsverity.so"))
         self.assertEqual(result.returncode, 2)
         self.assertIn("fixed to the reviewed B slot", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_forceoff_b_requires_its_manifest_and_complete_host_audit(self):
+        profile = ("--physical-forceoff-b-trial", "--verity-manifest", "/missing",
+                   "--verity-manifest-sha256",
+                   "586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240",
+                   "--verity-slot", "B", "--verity-image-uuid",
+                   "dab50f26-7014-4a96-8ae2-310b0552af8e")
+        old = list(profile)
+        old[4] = "d4073344b6484f97e96b9c14cf2d88d03e42aa986d0f8eeba7fa8e0489af7df3"
+        result = self.run_builder(extra=old)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("independently reviewed new manifest", result.stderr)
+        self.assertFalse(self.output.exists())
+        result = self.run_builder(extra=profile)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("complete sealed host root audit", result.stderr)
         self.assertFalse(self.output.exists())
 
     def test_a_bootstrap_requires_own_manifest_and_sealed_a_audit(self):

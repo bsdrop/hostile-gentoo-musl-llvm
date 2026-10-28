@@ -10,14 +10,14 @@ usage() {
   echo '       Physical service A bootstrap: --physical-a-audit-bundle DIR --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
   echo '       Physical verity probe: add --physical-verity-probe --verity-manifest FILE --verity-manifest-sha256 HASH --verity-slot A|B --verity-image-uuid UUID; --root-uuid is the Btrfs store UUID' >&2
-  echo '       Physical service trial: use --physical-verity-service-trial instead of --physical-verity-probe; only reviewed B/state layout is accepted' >&2
+  echo '       Physical service trial: use --physical-verity-service-trial for the original B, or --physical-forceoff-b-trial for the reviewed new B' >&2
   echo '       Physical A bootstrap: use --physical-verity-service-a-bootstrap with the fixed A manifest and sealed identical-content audit' >&2
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
 PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
 EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
-PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0 PHYSICAL_A_BOOTSTRAP=0
+PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0 PHYSICAL_FORCEOFF_B_TRIAL=0 PHYSICAL_A_BOOTSTRAP=0
 VERITY_MANIFEST='' VERITY_MANIFEST_PIN='' VERITY_SLOT='' VERITY_IMAGE_UUID=''
 ROOT_AUDIT_BUNDLE='' PHYSICAL_AUDIT_BUNDLE='' PHYSICAL_A_AUDIT_BUNDLE=''
 AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
@@ -42,6 +42,7 @@ while (($#)); do
     --physical-profile) PROFILE=physical; shift;;
     --physical-verity-probe) PHYSICAL_VERITY_PROBE=1; shift;;
     --physical-verity-service-trial) PHYSICAL_VERITY_SERVICE_TRIAL=1; shift;;
+    --physical-forceoff-b-trial) PHYSICAL_VERITY_SERVICE_TRIAL=1; PHYSICAL_FORCEOFF_B_TRIAL=1; shift;;
     --physical-verity-service-a-bootstrap) PHYSICAL_A_BOOTSTRAP=1; shift;;
     --verity-manifest) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST=$2; shift 2;;
     --verity-manifest-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST_PIN=$2; shift 2;;
@@ -125,6 +126,11 @@ if [[ $PROFILE == physical ]]; then
       [[ $VERITY_SLOT == B ]] || {
         echo 'Physical service signing is fixed to the reviewed B slot' >&2; exit 2
       }
+      if ((PHYSICAL_FORCEOFF_B_TRIAL)); then
+        [[ $VERITY_MANIFEST_PIN == 586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240 ]] || {
+          echo 'Force-off B signing requires the independently reviewed new manifest' >&2; exit 2
+        }
+      fi
     fi
     if ((PHYSICAL_A_BOOTSTRAP)); then
       [[ $VERITY_SLOT == A &&
@@ -327,10 +333,15 @@ if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
     --fsverity "$AUDIT_FSVERITY" --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
 fi
 if ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
-  python3 -I "$REPO/scripts/audit-physical-verity-host-presign.py" \
-    --bundle "$PHYSICAL_AUDIT_BUNDLE" --manifest "$VERITY_MANIFEST" \
-    --manifest-sha256 "$VERITY_MANIFEST_PIN" --fuse2fs "$AUDIT_FUSE2FS" \
-    --fsverity "$AUDIT_FSVERITY" --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
+  if ((PHYSICAL_FORCEOFF_B_TRIAL)); then
+    physical_presign=$REPO/scripts/audit-physical-forceoff-b-host-presign.py
+  else
+    physical_presign=$REPO/scripts/audit-physical-verity-host-presign.py
+  fi
+  python3 -I "$physical_presign" --bundle "$PHYSICAL_AUDIT_BUNDLE" \
+    --manifest "$VERITY_MANIFEST" --manifest-sha256 "$VERITY_MANIFEST_PIN" \
+    --fuse2fs "$AUDIT_FUSE2FS" --fsverity "$AUDIT_FSVERITY" \
+    --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
 fi
 if ((PHYSICAL_A_BOOTSTRAP)); then
   python3 -I "$REPO/scripts/audit-physical-a-bootstrap-presign.py" \
