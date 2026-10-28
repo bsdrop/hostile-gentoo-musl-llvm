@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [ROOT / "scripts/uki-abctl.sh", ROOT / "scripts/publish-uki-slot.sh"]
 FUNCTIONS = [re.search(r"^efi_flag\(\) \{\n.*?^\}", path.read_text(),
                        re.MULTILINE | re.DOTALL) for path in SOURCES]
+ENFORCED = [re.search(r"^efi_enforced\(\) \{\n.*?^\}", path.read_text(),
+                      re.MULTILINE | re.DOTALL) for path in SOURCES]
 GLOBAL_GUID = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 
 
@@ -28,9 +30,23 @@ class ExactEfiFlagTests(unittest.TestCase):
                                           check=False).returncode)
         return results
 
+    def check_enforced(self, root: Path) -> list[int]:
+        results = []
+        for flag, gate in zip(FUNCTIONS, ENFORCED):
+            self.assertIsNotNone(flag)
+            self.assertIsNotNone(gate)
+            command = ("set -euo pipefail\n" + flag.group() + "\n" + gate.group() + "\n"
+                       f"efi_enforced {shlex.quote(str(root))}\n")
+            results.append(subprocess.run(["bash", "-c", command],
+                                          capture_output=True, text=True,
+                                          check=False).returncode)
+        return results
+
     def test_both_mutators_use_same_exact_variable_gate(self):
         self.assertTrue(all(function is not None for function in FUNCTIONS))
         self.assertEqual(FUNCTIONS[0].group(), FUNCTIONS[1].group())
+        self.assertTrue(all(function is not None for function in ENFORCED))
+        self.assertEqual(ENFORCED[0].group(), ENFORCED[1].group())
 
     def test_standard_secureboot_and_setupmode_values_are_accepted(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -41,6 +57,14 @@ class ExactEfiFlagTests(unittest.TestCase):
                 b"\x06\0\0\0\0")
             self.assertEqual(self.check(root, "SecureBoot", "1"), [0, 0])
             self.assertEqual(self.check(root, "SetupMode", "0"), [0, 0])
+            self.assertEqual(self.check_enforced(root), [0, 0])
+            audit = root / f"AuditMode-{GLOBAL_GUID}"
+            audit.write_bytes(b"\x06\0\0\0\0")
+            self.assertEqual(self.check_enforced(root), [0, 0])
+            audit.write_bytes(b"\x06\0\0\0\x01")
+            self.assertEqual(self.check_enforced(root), [1, 1])
+            audit.write_bytes(b"\x07\0\0\0\0")
+            self.assertEqual(self.check_enforced(root), [1, 1])
 
     def test_spoofed_guid_or_malformed_variable_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

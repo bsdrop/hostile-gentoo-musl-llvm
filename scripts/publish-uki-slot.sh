@@ -25,14 +25,20 @@ for tool in efibootmgr findmnt blkid cryptsetup sha256sum od stat getenforce lsb
 done
 efi_flag() {
   local name=$1 expected=$2 root=${3:-/sys/firmware/efi/efivars} file value_hex
-  [[ $name == SecureBoot || $name == SetupMode ]] &&
+  [[ $name == SecureBoot || $name == SetupMode || $name == AuditMode ]] &&
     [[ $expected == 0 || $expected == 1 ]] || return 1
   file=$root/$name-8be4df61-93ca-11d2-aa0d-00e098032b8c
   [[ -f $file && ! -L $file && $(stat -c %s "$file") == 5 ]] || return 1
   printf -v value_hex '%02x' "$expected"
   [[ $(od -An -tx1 -N5 "$file" | tr -d '[:space:]') == "06000000$value_hex" ]]
 }
-efi_flag SecureBoot 1 && efi_flag SetupMode 0 || { echo 'Secure Boot is not enforced' >&2; exit 1; }
+efi_enforced() {
+  local root=${1:-/sys/firmware/efi/efivars} audit
+  audit=$root/AuditMode-8be4df61-93ca-11d2-aa0d-00e098032b8c
+  efi_flag SecureBoot 1 "$root" && efi_flag SetupMode 0 "$root" || return 1
+  [[ ! -e $audit && ! -L $audit ]] || efi_flag AuditMode 0 "$root"
+}
+efi_enforced || { echo 'Secure Boot is not enforced' >&2; exit 1; }
 [[ $(getenforce) == Enforcing ]] || { echo 'SELinux is not enforcing' >&2; exit 1; }
 [[ $(findmnt -no FSTYPE /boot) == vfat ]] || { echo 'ESP is not mounted at /boot' >&2; exit 1; }
 physical_root_active() {
