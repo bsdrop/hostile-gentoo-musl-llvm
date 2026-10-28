@@ -340,3 +340,23 @@ release in an encrypted clone. Its own-key signed B UKI booted under LUKS2,
 passed the secure and hardware-candidate guest gates, remained bootable
 after promotion, and returned to the old A kernel after rollback. This is
 integrated VM evidence, not physical deployment evidence.
+
+## Runtime overlay archive · 2026-10-28
+
+The stopped `qemu-run/physical-candidate-20261026/gentoo-physical-candidate.qcow2`
+depended on the separate `no-modules-source-20261026` backing image.
+The host inspected all 37 local QCOW2 headers and found no image backed
+by this old candidate. A first private archival wrapper exited before
+conversion because of a malformed argument; the source was unchanged.
+The corrected, CPU-limited retry converted the candidate's **current
+logical 60 GiB disk** to a standalone QCOW2 on external encrypted Btrfs.
+Both source and destination passed `qemu-img check`, and `qemu-img compare`
+reported identical logical contents. The old overlay SHA-256 was
+`cb194d192b7aee095316434716c9fb3bbe3ab7725d4664667ce1ad3c97eeb7cf`;
+the 31,214,665,728-byte standalone archive SHA-256 is
+`b89db39a6ef4329f3bb21826528059cf59b4d7c06ab832b308fc2aff8a9b55b9`.
+The archive is mode 0400 with no backing filename. Its current guest
+disk bytes are recoverable without the local base; **the base image's
+internal historical snapshots are not part of this flattened copy**.
+Only after these checks was the local overlay removed. The base image
+remains for other trials. `/home` free space rose from 85 to 98 GiB.
