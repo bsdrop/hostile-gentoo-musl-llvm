@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive a physical dm-verity probe or service trial from pinned initrds.
+"""Derive a physical dm-verity probe or isolated service slot from pinned initrds.
 
 Only four userland tools are copied from the reviewed VM trial archive. Their
 shared libraries must already match the physical base byte-for-byte. No VM
@@ -44,6 +44,13 @@ SERVICE_ADDED = {
     "var/lib/dracut/hooks/pre-pivot/40-gentooshit-physical-resolver.sh":
         ROOT / "scripts/physical-verity/resolver-pre-pivot-service.sh",
 }
+SERVICE_A_ADDED = {
+    **SERVICE_ADDED,
+    "usr/bin/prepare-physical-verity-resolver-service.sh":
+        ROOT / "scripts/physical-verity/prepare-resolver-service-a.sh",
+    "usr/bin/mount-physical-verity-state-service.sh":
+        ROOT / "scripts/physical-verity/mount-state-service-a.sh",
+}
 
 
 class DeriveError(Exception):
@@ -80,10 +87,14 @@ def entry(name: str, content: bytes, mode: int, inode: int, nlink: int = 1) -> b
 
 
 def derive(base: bytes, tools: bytes, manifest: bytes,
-           service_trial: bool = False) -> tuple[bytes, dict]:
+           service_trial: bool = False,
+           service_a_bootstrap: bool = False) -> tuple[bytes, dict]:
+    if service_trial and service_a_bootstrap:
+        raise DeriveError("A bootstrap and reviewed B service modes are exclusive")
     base_members = parse_newc(base)
     tool_members = parse_newc(tools)
-    added = SERVICE_ADDED if service_trial else ADDED
+    added = SERVICE_A_ADDED if service_a_bootstrap else (
+        SERVICE_ADDED if service_trial else ADDED)
     selected = {ADDED_DIR, *added, *TOOLS}
     if selected & base_members.keys():
         raise DeriveError("physical base already contains a probe or selected tool")
@@ -123,7 +134,9 @@ def derive(base: bytes, tools: bytes, manifest: bytes,
                 base[member.offset:member.offset + member.size] !=
                 result[other.offset:other.offset + other.size]):
             raise DeriveError(f"unselected base member changed: {path}")
-    return result, {"profile": "service-trial" if service_trial else "pre-pivot-probe",
+    profile = ("service-a-bootstrap" if service_a_bootstrap else
+               "service-trial" if service_trial else "pre-pivot-probe")
+    return result, {"profile": profile,
                     "base_members": len(base_members), "derived_members": len(after),
                     "added_members": len(selected),
                     "tool_sha256": {name: sha(after_payload(result, after[name])) for name in TOOLS}}
@@ -142,8 +155,12 @@ def main() -> int:
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--service-trial", action="store_true",
                         help="mount the reviewed encrypted state and enter normal OpenRC")
+    parser.add_argument("--service-a-bootstrap", action="store_true",
+                        help="derive an unsigned A service bootstrap for isolated VM testing")
     args = parser.parse_args()
     try:
+        if args.service_trial and args.service_a_bootstrap:
+            raise DeriveError("A bootstrap and reviewed B service modes are exclusive")
         for name in ("base", "tools", "manifest"):
             expected = getattr(args, f"{name}_sha256")
             if len(expected) != 64 or any(ch not in "0123456789abcdef" for ch in expected):
@@ -164,6 +181,9 @@ def main() -> int:
         if args.service_trial and (values["slot"] != "B" or
                                    values["subvolume"] != "@physical-service-B"):
             raise DeriveError("physical service trial requires the reviewed B slot")
+        if args.service_a_bootstrap and (values["slot"] != "A" or
+                                         values["subvolume"] != "@physical-service-A"):
+            raise DeriveError("physical A bootstrap requires its own slot manifest")
         if (sha(base_bytes) != args.base_sha256 or
                 sha(tool_bytes) != args.tools_sha256 or
                 sha(manifest) != args.manifest_sha256):
@@ -176,7 +196,8 @@ def main() -> int:
             raise DeriveError("base initrd fails the normal physical Btrfs policy")
         base = decompress_zstd(base_bytes)
         tools = decompress_zstd(tool_bytes)
-        expanded, report = derive(base, tools, manifest, args.service_trial)
+        expanded, report = derive(base, tools, manifest, args.service_trial,
+                                  args.service_a_bootstrap)
         compressed = subprocess.run(["zstd", "-q", "-T1", "-3", "-c"],
                                     input=expanded, capture_output=True, check=False)
         if compressed.returncode or not 0 < len(compressed.stdout) <= MAX_COMPRESSED:

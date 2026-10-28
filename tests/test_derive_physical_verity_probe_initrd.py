@@ -47,6 +47,16 @@ class PhysicalProbeDerivationTests(unittest.TestCase):
         self.assertEqual(service_report["profile"], "service-trial")
         self.assertIn("usr/bin/mount-physical-verity-state-service.sh",
                       MODULE.parse_newc(service))
+        a_bootstrap, a_report = MODULE.derive(base, tools, b"A manifest\n",
+                                                service_a_bootstrap=True)
+        self.assertEqual(a_report["profile"], "service-a-bootstrap")
+        a_members = MODULE.parse_newc(a_bootstrap)
+        hook = a_members["usr/bin/mount-physical-verity-state-service.sh"]
+        self.assertEqual(a_bootstrap[hook.offset:hook.offset + hook.size],
+                         MODULE.SERVICE_A_ADDED[
+                             "usr/bin/mount-physical-verity-state-service.sh"].read_bytes())
+        with self.assertRaisesRegex(MODULE.DeriveError, "exclusive"):
+            MODULE.derive(base, tools, b"manifest\n", True, True)
 
 
 if __name__ == "__main__":

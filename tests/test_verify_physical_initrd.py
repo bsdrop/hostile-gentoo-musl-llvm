@@ -46,6 +46,59 @@ def archive(*, extra=(), modules=MODULES, omitted=(), device_overrides=None):
 
 class PhysicalInitrdTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("zstd"), "zstd is needed for compressed archive test")
+    def test_a_bootstrap_uses_only_its_own_manifest_and_state_hooks(self):
+        from tests.test_verify_physical_verity_candidate import (
+            LUKS, RELEASE, ROOT_UUID, SALT, STORE)
+        manifest = (
+            f"format=physical-file-v1\nrelease={RELEASE}\nslot=A\n"
+            f"luks_uuid={LUKS}\nstore_uuid={STORE}\nroot_uuid={ROOT_UUID}\n"
+            "subvolume=@physical-service-A\ndata_file=root.ext4\ndata_bytes=4194304\n"
+            "hash_file=root.hash\nhash_bytes=4096\nhash_sha256=" + "2" * 64 +
+            "\ndata_blocks=1024\nsalt=" + SALT + "\nroot_hash=" + "1" * 64 + "\n"
+        ).encode()
+
+        def build(changed_hook: bool = False) -> bytes:
+            additions = [entry(MODULE.PHYSICAL_VERITY_DIR, b"", stat.S_IFDIR | 0o700,
+                               nlink=2), entry("usr/bin/btrfs", b"binary")]
+            for name, source in MODULE.PHYSICAL_VERITY_SERVICE_A.items():
+                payload = manifest if source is None else source.read_bytes()
+                if changed_hook and name == "usr/bin/mount-physical-verity-state-service.sh":
+                    payload += b"# unreviewed\n"
+                additions.append(entry(name, payload,
+                                       stat.S_IFREG | (0o600 if source is None else 0o755)))
+            additions.extend(entry(name, b"binary") for name in MODULE.PHYSICAL_VERITY_BINARIES)
+            return subprocess.run(("zstd", "-q", "-T1", "-c"),
+                                  input=archive(extra=additions,
+                                                modules=MODULES + b"btrfs\n"),
+                                  capture_output=True, check=True).stdout
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            image = directory / "a.img"
+            record = directory / "manifest"
+            record.write_bytes(manifest)
+            record.chmod(0o600)
+            kwargs = dict(verity_manifest=record,
+                          manifest_sha256=hashlib.sha256(manifest).hexdigest(),
+                          release=RELEASE, slot="A", luks_uuid=LUKS,
+                          store_uuid=STORE, image_uuid=ROOT_UUID)
+            image.write_bytes(build())
+            approved = hashlib.sha256(image.read_bytes()).hexdigest()
+            self.assertEqual(MODULE.verify(image, approved, "btrfs",
+                                           service_a_bootstrap=True, **kwargs)[
+                                               "verity_profile"], "service-a-bootstrap")
+            with self.assertRaisesRegex(MODULE.InitrdError, "different slot"):
+                MODULE.verify(image, approved, "btrfs", service_trial=True, **kwargs)
+            with self.assertRaises(MODULE.InitrdError):
+                MODULE.verify(image, approved, "btrfs", service_trial=True,
+                              service_a_bootstrap=True, **kwargs)
+            image.write_bytes(build(changed_hook=True))
+            changed_pin = hashlib.sha256(image.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(MODULE.InitrdError, "differs from reviewed source"):
+                MODULE.verify(image, changed_pin, "btrfs",
+                              service_a_bootstrap=True, **kwargs)
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd is needed for compressed archive test")
     def test_physical_service_profile_cannot_be_used_as_probe(self):
         from tests.test_verify_physical_verity_candidate import (
             LUKS, RELEASE, ROOT_UUID, SALT, STORE)

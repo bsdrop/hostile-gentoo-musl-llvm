@@ -220,6 +220,19 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                               result.stderr)
                 self.assertFalse(self.output.exists())
 
+    def test_physical_service_a_cannot_borrow_b_signing_profile(self):
+        result = self.run_builder(extra=(
+            "--physical-verity-service-trial", "--verity-manifest", "/missing",
+            "--verity-manifest-sha256", "a" * 64, "--verity-slot", "A",
+            "--verity-image-uuid", "497928fe-b2c8-4dbf-92de-a698ecdc6e66",
+            "--physical-audit-bundle", "/missing/bundle",
+            "--audit-fuse2fs", "/missing/fuse2fs",
+            "--audit-fsverity", "/missing/fsverity",
+            "--audit-fsverity-library", "/missing/libfsverity.so"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("fixed to the reviewed B slot", result.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_physical_audit_inputs_are_rejected_without_service_profile(self):
         result = self.run_builder(extra=("--physical-audit-bundle", "/missing/bundle"))
         self.assertEqual(result.returncode, 2)

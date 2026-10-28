@@ -116,6 +116,11 @@ if [[ $PROFILE == physical ]]; then
        $VERITY_IMAGE_UUID != "$EXPECTED_ROOT_UUID" ]] || {
       echo 'Physical verity trial needs ext4 image, independent manifest pin, slot and image UUID' >&2; exit 2
     }
+    if ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
+      [[ $VERITY_SLOT == B ]] || {
+        echo 'Physical service signing is fixed to the reviewed B slot' >&2; exit 2
+      }
+    fi
   else
     [[ -z $VERITY_MANIFEST && -z $VERITY_MANIFEST_PIN &&
        -z $VERITY_SLOT && -z $VERITY_IMAGE_UUID ]] || {

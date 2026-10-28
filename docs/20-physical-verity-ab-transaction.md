@@ -9,7 +9,9 @@ are all fixed to `@physical-service-B`. The generic
 [`uki-abctl.sh`](../scripts/uki-abctl.sh) requires `/` to be the unlocked
 `cryptroot` filesystem, whereas the physical service mounts `/` from
 `gentooshit-physical-verified-root`. Calling that helper on the physical
-service is therefore invalid.
+service is therefore invalid. An [unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
+has since passed the archive and manifest gates, while the B signer and
+live postboot gate remain B-only; it is not yet a bootable A slot.
 
 ## Release identities and custody
 
@@ -48,9 +50,10 @@ proves the fixed B profile only: it requires `slot=B`, the B subvolume, B
 UKI path and B marker. The
 [`derive-physical-verity-initrd.py`](../scripts/derive-physical-verity-initrd.py)
 and [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
-service modes, plus the resolver and state hooks, also require B. An A/B
-implementation must update all of those checks together and test both
-manifest identities. It must preserve the signed opener's refusal to mount
+now have an isolated A bootstrap mode with separate A state hooks; their
+reviewed B service mode remains pinned to B. An A/B implementation still
+needs a separately reviewed A signer gate and live A boot gate, then tests
+of both manifest identities. It must preserve the signed opener's refusal to mount
 the mutable Btrfs store as an unchecked root.
 
 ## Failure and state boundary
