@@ -123,8 +123,14 @@ no reference to this text, then file that.
   remains a VM-only manual bootstrap with no physical A/B recovery.
   A [complete physical service root-content audit](artifacts/physical-verity-service-full-content-audit-20261027.md)
   then compared every logical file, SELinux xattr and hardlink with the
-  sealed source B and fully reverified both 32 GiB images. It ran after
-  signing; a pre-sign physical release gate and real-host recovery remain.
+  sealed source B and fully reverified both 32 GiB images. A subsequent
+  [host pre-sign audit](artifacts/physical-verity-host-presign-gate-20261028.md)
+  repeated the complete comparison before another B signature. The
+  [A/B handoff trial](artifacts/physical-service-ab-ownkey-handoff-20261028.md)
+  sealed an A recovery image with the same verified root bytes and signed an
+  A-specific UKI under a fresh own-key db. Its independent postcopy check and
+  signature-tamper rejection passed. The new-key B signature, A boot and
+  physical-host recovery remain unverified.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](docs/07-exceptions.md).
