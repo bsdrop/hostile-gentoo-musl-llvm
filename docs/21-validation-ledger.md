@@ -101,7 +101,12 @@ This is the archived map of VM experiments and their evidence. It records what w
   recovery live gates. A [later VM reset trial](../artifacts/physical-forceoff-ab-hang-reset-vm-20261028.md)
   paused a signed, healthy one-shot B and used one external reset to return
   to fully verified A. Guest-side hang detection and physical-host boot
-  remain unverified.
+  remain unverified. A subsequent watchdog static gate applied to that
+  signed kernel config (SHA-256
+  `a5fb3fcc6cb7b010d3040f7e1d775410d2dd450a0113127343083b415027b2a6`)
+  rejected it for `WATCHDOG_CORE=n`, `WATCHDOG_NOWAYOUT=n`, the selected
+  `SP5100_TCO=n`, and `PANIC_TIMEOUT=0`. No watchdog-capable kernel has
+  been rebuilt or booted yet.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](07-exceptions.md).

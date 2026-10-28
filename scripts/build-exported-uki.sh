@@ -8,7 +8,7 @@ usage() {
   echo '       B trial: --root-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo '       Physical service B: --physical-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo '       Physical service A bootstrap: --physical-a-audit-bundle DIR --audit-fsverity FILE --audit-fsverity-library FILE' >&2
-  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
+  echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH] [--watchdog-driver amd-sp5100|intel-itco|qemu-i6300esb]" >&2
   echo '       Physical verity probe: add --physical-verity-probe --verity-manifest FILE --verity-manifest-sha256 HASH --verity-slot A|B --verity-image-uuid UUID; --root-uuid is the Btrfs store UUID' >&2
   echo '       Physical service trial: use --physical-verity-service-trial for the original B, or --physical-forceoff-b-trial for the reviewed new B' >&2
   echo '       Physical A bootstrap: use --physical-verity-service-a-bootstrap with the fixed A manifest and sealed identical-content audit' >&2
@@ -16,7 +16,7 @@ usage() {
 }
 EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
-PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
+PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' WATCHDOG_DRIVER='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
 EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
 PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0 PHYSICAL_FORCEOFF_B_TRIAL=0 PHYSICAL_A_BOOTSTRAP=0 PHYSICAL_FORCEOFF_A_BOOTSTRAP=0
 VERITY_MANIFEST='' VERITY_MANIFEST_PIN='' VERITY_SLOT='' VERITY_IMAGE_UUID=''
@@ -58,6 +58,7 @@ while (($#)); do
     --require-disabled) [[ $# -ge 2 ]] || { usage; exit 2; }; DISABLED+=("$2"); shift 2;;
     --module-allowlist) [[ $# -ge 2 ]] || { usage; exit 2; }; MODULE_ALLOWLIST=$2; shift 2;;
     --host-kvm) [[ $# -ge 2 ]] || { usage; exit 2; }; HOST_KVM=$2; shift 2;;
+    --watchdog-driver) [[ $# -ge 2 ]] || { usage; exit 2; }; WATCHDOG_DRIVER=$2; shift 2;;
     --require-nft-nat) REQUIRE_NFT_NAT=1; shift;;
     --firmware-zstd-only) FIRMWARE_ZSTD_ONLY=1; shift;;
     --db-cert-der-sha256) [[ $# -ge 2 ]] || { usage; exit 2; }; DB_DER_PIN=$2; shift 2;;
@@ -150,7 +151,7 @@ if [[ $PROFILE == physical ]]; then
 else
   [[ -z $STORAGE && ${#INPUTS[@]} -eq 0 && ${#GPUS[@]} -eq 0 &&
      ${#NETWORK[@]} -eq 0 && ${#NET_VENDORS[@]} -eq 0 && ${#DISABLED[@]} -eq 0 &&
-     -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $DB_DER_PIN &&
+     -z $MODULE_ALLOWLIST && -z $HOST_KVM && -z $WATCHDOG_DRIVER && -z $DB_DER_PIN &&
      -z $KERNEL_PIN && -z $INITRD_PIN &&
      -z $EXPECTED_LUKS_UUID && -z $EXPECTED_ROOT_UUID &&
      $REQUIRE_NFT_NAT == 0 && $FIRMWARE_ZSTD_ONLY == 0 &&
@@ -257,6 +258,7 @@ else
   for symbol in "${DISABLED[@]}"; do profile_args+=(--require-disabled "$symbol"); done
   [[ -z $MODULE_ALLOWLIST ]] || profile_args+=(--module-allowlist "$MODULE_ALLOWLIST")
   [[ -z $HOST_KVM ]] || profile_args+=(--host-kvm "$HOST_KVM")
+  [[ -z $WATCHDOG_DRIVER ]] || profile_args+=(--watchdog-driver "$WATCHDOG_DRIVER")
   (( ! REQUIRE_NFT_NAT )) || profile_args+=(--require-nft-nat)
   (( ! FIRMWARE_ZSTD_ONLY )) || profile_args+=(--firmware-zstd-only)
   (( ! PHYSICAL_VERITY_PROBE && ! PHYSICAL_VERITY_SERVICE_TRIAL && ! PHYSICAL_A_BOOTSTRAP )) ||

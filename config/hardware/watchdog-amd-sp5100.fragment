@@ -1,0 +1,10 @@
+# Candidate only after the target AMD chipset advertises sp5100_tco.
+# Resolve Kconfig, inspect the actual watchdog identity and test A/B reset.
+# This arms only when a reviewed userspace/firmware path starts the device.
+CONFIG_WATCHDOG=y
+CONFIG_WATCHDOG_NOWAYOUT=y
+CONFIG_SP5100_TCO=y
+CONFIG_ITCO_WDT=n
+CONFIG_I6300ESB_WDT=n
+CONFIG_SOFT_WATCHDOG=n
+CONFIG_PANIC_TIMEOUT=30

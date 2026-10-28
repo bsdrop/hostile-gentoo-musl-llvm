@@ -123,6 +123,16 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertIn("CONFIG_VIRTIO", result.stdout)
         self.assertFalse(self.output.exists())
 
+    def test_watchdog_profile_rejects_unsigned_legacy_kernel_before_signing(self):
+        result = self.run_builder(extra=("--watchdog-driver", "amd-sp5100"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CONFIG_WATCHDOG_CORE: watchdog profile needs built-in y",
+                      result.stdout)
+        self.assertIn("CONFIG_SP5100_TCO: watchdog profile needs built-in y",
+                      result.stdout)
+        self.assertNotIn("bzImage verification failed", result.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_vm_key_dir_and_wrong_db_pin_are_rejected(self):
         vm_dir = self.state / "gentooshit-secureboot"
         vm_dir.mkdir(mode=0o700)

@@ -46,7 +46,8 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
 
     def gate(self, *gpus: str, physical_only: bool = False,
              host_kvm: str = "amd", verified_root_backing: str | None = None,
-             root_fs: str | None = None, firmware_zstd_only: bool = False):
+             root_fs: str | None = None, firmware_zstd_only: bool = False,
+             watchdog_driver: str | None = None):
         command = [sys.executable, str(SCRIPT), "--config", str(self.config),
                    "--storage", "nvme", "--root-fs",
                    root_fs or ("ext4" if physical_only else "btrfs"),
@@ -61,7 +62,43 @@ class PhysicalKernelSelectionTest(unittest.TestCase):
             command.extend(("--verified-root-backing", verified_root_backing))
         if firmware_zstd_only:
             command.append("--firmware-zstd-only")
+        if watchdog_driver:
+            command.extend(("--watchdog-driver", watchdog_driver))
         return subprocess.run(command, capture_output=True, text=True, check=False)
+
+    def test_watchdog_profile_rejects_current_build_and_wrong_driver(self):
+        self.write_next_candidate(HOST_VERITY)
+        current = self.gate("amd", physical_only=True,
+                            verified_root_backing="files",
+                            watchdog_driver="amd-sp5100")
+        self.assertEqual(current.returncode, 1)
+        self.assertIn("CONFIG_WATCHDOG_CORE: watchdog profile needs built-in y",
+                      current.stdout)
+        self.assertIn("CONFIG_SP5100_TCO: watchdog profile needs built-in y",
+                      current.stdout)
+        self.assertIn("CONFIG_PANIC_TIMEOUT: watchdog profile needs 1..300 seconds",
+                      current.stdout)
+
+        for old, new in (
+            ("# CONFIG_WATCHDOG_CORE is not set", "CONFIG_WATCHDOG_CORE=y"),
+            ("# CONFIG_WATCHDOG_NOWAYOUT is not set", "CONFIG_WATCHDOG_NOWAYOUT=y"),
+            ("# CONFIG_SP5100_TCO is not set", "CONFIG_SP5100_TCO=y"),
+            ("CONFIG_PANIC_TIMEOUT=0", "CONFIG_PANIC_TIMEOUT=30"),
+        ):
+            self.replace_config(old, new)
+        prepared = self.gate("amd", physical_only=True,
+                             verified_root_backing="files",
+                             watchdog_driver="amd-sp5100")
+        self.assertEqual(prepared.returncode, 0, prepared.stdout + prepared.stderr)
+
+        self.replace_config("# CONFIG_I6300ESB_WDT is not set",
+                            "CONFIG_I6300ESB_WDT=y")
+        wrong = self.gate("amd", physical_only=True,
+                          verified_root_backing="files",
+                          watchdog_driver="amd-sp5100")
+        self.assertEqual(wrong.returncode, 1)
+        self.assertIn("CONFIG_I6300ESB_WDT: unselected watchdog driver",
+                      wrong.stdout)
 
     def test_verified_root_backing_checks_real_resolved_configs(self):
         verified = MODULE.read_config(VERITY)

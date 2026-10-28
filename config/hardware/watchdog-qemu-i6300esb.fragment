@@ -1,0 +1,9 @@
+# Disposable QEMU i6300esb trial only; never infer physical host support.
+# Start with this driver, then test an armed expiry and bounded A fallback.
+CONFIG_WATCHDOG=y
+CONFIG_WATCHDOG_NOWAYOUT=y
+CONFIG_I6300ESB_WDT=y
+CONFIG_SP5100_TCO=n
+CONFIG_ITCO_WDT=n
+CONFIG_SOFT_WATCHDOG=n
+CONFIG_PANIC_TIMEOUT=30

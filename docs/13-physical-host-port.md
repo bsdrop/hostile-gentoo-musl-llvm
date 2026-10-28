@@ -218,6 +218,20 @@ python3 scripts/verify-physical-kernel-config.py \
   --require-disabled CONFIG_INTEL_IOMMU
 ```
 
+The signed force-off VM kernel does **not** contain a usable hardware
+watchdog or panic reboot. For the next watchdog experiment, merge
+only the [AMD](../config/hardware/watchdog-amd-sp5100.fragment),
+[Intel](../config/hardware/watchdog-intel-itco.fragment) or
+[QEMU](../config/hardware/watchdog-qemu-i6300esb.fragment) watchdog fragment
+whose actual device was inventoried, then resolve `olddefconfig`. Add
+`--watchdog-driver amd-sp5100|intel-itco|qemu-i6300esb` to both the physical
+kernel gate and `build-exported-uki.sh`. The current force-off config fails
+that gate, as intended. These fragments are candidates for a rebuilt kernel;
+the actual watchdog device, arming time, clean shutdown and one-reset A/B
+recovery still need live tests. The
+[A/B contract](20-physical-verity-ab-transaction.md#failure-and-state-boundary)
+explains the early-boot gap.
+
 ### Optional Btrfs root and reflinks
 
 The host's existing root is Btrfs, so a host-side `cp --reflink=always source

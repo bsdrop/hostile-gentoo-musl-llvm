@@ -103,6 +103,11 @@ GPU = {
     "intel-xe": "CONFIG_DRM_XE",
     "nouveau": "CONFIG_DRM_NOUVEAU",
 }
+WATCHDOG_DRIVERS = {
+    "amd-sp5100": "CONFIG_SP5100_TCO",
+    "intel-itco": "CONFIG_ITCO_WDT",
+    "qemu-i6300esb": "CONFIG_I6300ESB_WDT",
+}
 
 
 def read_config(path: Path) -> dict[str, str]:
@@ -148,6 +153,28 @@ def verified_root_problems(values: dict[str, str], backing: str) -> list[str]:
     return problems
 
 
+def watchdog_problems(values: dict[str, str], profile: str) -> list[str]:
+    """Check a selected watchdog path; boot-time arming still needs a live test."""
+    if profile not in WATCHDOG_DRIVERS:
+        raise ValueError(f"unknown watchdog profile: {profile}")
+    selected = WATCHDOG_DRIVERS[profile]
+    problems = []
+    for symbol in ("CONFIG_WATCHDOG", "CONFIG_WATCHDOG_CORE",
+                   "CONFIG_WATCHDOG_NOWAYOUT", selected):
+        if values.get(symbol) != "y":
+            problems.append(f"{symbol}: watchdog profile needs built-in y, "
+                            f"found {values.get(symbol, 'absent')}")
+    for symbol in sorted(set(WATCHDOG_DRIVERS.values()) - {selected}):
+        if values.get(symbol, "n") != "n":
+            problems.append(f"{symbol}: unselected watchdog driver is enabled")
+    if values.get("CONFIG_SOFT_WATCHDOG", "n") != "n":
+        problems.append("CONFIG_SOFT_WATCHDOG: software-only watchdog is enabled")
+    timeout = values.get("CONFIG_PANIC_TIMEOUT", "")
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", timeout) or int(timeout) > 300:
+        problems.append("CONFIG_PANIC_TIMEOUT: watchdog profile needs 1..300 seconds")
+    return problems
+
+
 def check_config(values: dict[str, str], storage: str, inputs: list[str],
                  gpus: list[str], network: list[str],
                  module_allowlist: set[str] | None = None,
@@ -157,7 +184,8 @@ def check_config(values: dict[str, str], storage: str, inputs: list[str],
                  disabled: set[str] | None = None,
                  root_fs: str = "ext4",
                  firmware_zstd_only: bool = False,
-                 verified_root_backing: str | None = None) -> list[str]:
+                 verified_root_backing: str | None = None,
+                 watchdog_driver: str | None = None) -> list[str]:
     problems: list[str] = []
 
     def require(symbol: str, expected: str) -> None:
@@ -173,6 +201,8 @@ def check_config(values: dict[str, str], storage: str, inputs: list[str],
         if root_fs != "ext4":
             problems.append("verified-root image profile requires --root-fs ext4")
         problems.extend(verified_root_problems(values, verified_root_backing))
+    if watchdog_driver is not None:
+        problems.extend(watchdog_problems(values, watchdog_driver))
     if firmware_zstd_only:
         require("CONFIG_FW_LOADER_COMPRESS", "y")
         require("CONFIG_FW_LOADER_COMPRESS_ZSTD", "y")
@@ -314,6 +344,9 @@ def main() -> int:
     parser.add_argument("--verified-root-backing", choices=("files", "partitions"),
                         help="require built-in dm-verity and reviewed ext4 image support; "
                              "file-backed images also need built-in loop and Btrfs store support")
+    parser.add_argument("--watchdog-driver", choices=WATCHDOG_DRIVERS,
+                        help="require one built-in watchdog driver, nowayout and bounded panic reboot; "
+                             "hardware identity, arming and timeout still need a live test")
     args = parser.parse_args()
     if args.verified_root_backing and not args.physical_only:
         parser.error("--verified-root-backing requires --physical-only")
@@ -339,7 +372,7 @@ def main() -> int:
                             set(args.only_net_vendor) if args.only_net_vendor is not None else None,
                             set(args.require_disabled) if args.require_disabled is not None else None,
                             args.root_fs, args.firmware_zstd_only,
-                            args.verified_root_backing)
+                            args.verified_root_backing, args.watchdog_driver)
     if problems:
         for problem in problems:
             print(f"FAIL {problem}")

@@ -115,6 +115,38 @@ number of resets and an authenticated A boot, so it cannot create a boot
 loop. Corruption handling must not use dm-verity ignore modes or silently
 switch to the writable backing filesystem.
 
+The current signed force-off kernel has `CONFIG_WATCHDOG=y` but
+`CONFIG_WATCHDOG_CORE=n`, all three considered AMD/Intel/QEMU watchdog
+drivers disabled, and `CONFIG_PANIC_TIMEOUT=0`. The
+[paused-B reset trial](../artifacts/physical-forceoff-ab-hang-reset-vm-20261028.md)
+therefore proves only the external reset and fallback path. For a new
+release, select the actual chipset driver in the resolved kernel config
+and pass `--watchdog-driver` to the
+[physical config gate](../scripts/verify-physical-kernel-config.py) and
+host UKI builder. That static gate requires the chosen driver built in,
+the watchdog core, `NOWAYOUT`, a bounded panic reboot and no other
+considered watchdog driver. It is a prerequisite, **not** proof of an
+armed device: Linux watchdogs normally start when userspace opens
+`/dev/watchdog`, and `NOWAYOUT` keeps one from being disabled on close
+([kernel watchdog API](https://docs.kernel.org/watchdog/watchdog-api.html)).
+Measure the target's real watchdog identity and timeout, test one expiry
+with A first in BootOrder, and prove A's full live gate after the reset.
+An early kernel or LUKS-prompt hang occurs before a userspace daemon can
+arm a watchdog. That case needs an independently proven firmware/BMC or
+operator reset path. If firmware leaves a watchdog running, choose its
+boot-time takeover timeout against the measured unlock path; the kernel
+documents that `open_timeout=0` lets its core keep pinging indefinitely
+([watchdog parameters](https://docs.kernel.org/watchdog/watchdog-parameters.html)).
+
+The disposable VM repeatedly printed an initial failure to unmount
+`/run/gentooshit-physical-verity-store`, then unmounted that store and
+the verified root during the final shutdown stage. It also printed
+`Unable to save dependency cache` after `/var` was unmounted. The latter
+matches an [open OpenRC shutdown-order report](https://github.com/OpenRC/openrc/issues/890).
+Both messages need a corrected shutdown sequence or a measured acceptance
+decision in a **new** signed root; they do not change the already measured
+UKIs or establish physical shutdown behavior.
+
 The currently shared writable `@verity-state-v1` holds `/var` and `/home`.
 A root rollback does not undo writes made there by B. Before any update that
 changes a database, account, package state or service schema, define and
