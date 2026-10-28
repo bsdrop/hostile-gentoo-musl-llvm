@@ -2,6 +2,12 @@
 
 This is the archived map of VM experiments and their evidence. It records what was observed at each stage; the [experiment map](00-overview.md) locates each result and the [VM command record](09-reproduce.md) shows how it was produced. A recorded run does not prove that a current Gentoo tree or a physical host behaves the same.
 
+The qcow2 disks and external raw audit bundles in older records were private
+runtime inputs, never Git artifacts. Several idle derivative disks and old
+audit payloads were removed on 2026-10-28. A dated statement that a bundle
+was sealed describes its state during that test, not its availability now;
+repeat an old audit only after rebuilding and rechecking its inputs.
+
 ## Topic and experiment map
 
 - The full configuration — `make.conf`, USE flags, `FEATURES`, kernel config, and the reason for

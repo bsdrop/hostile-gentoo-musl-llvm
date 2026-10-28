@@ -64,10 +64,14 @@ trial's **exclusive** space before cleanup. `Set shared` also counts extents
 referenced by the selected files, but other clones may still reference them;
 neither `du` nor the sum of these columns predicts the exact `df` gain
 ([Btrfs `du` definition](https://btrfs.readthedocs.io/en/stable/btrfs-filesystem.html)).
-Check that an old VM is stopped, inspect its backing chain with
-`qemu-img info --backing-chain`, and verify an
-off-device copy before removing its local disk. Keep active audit bundles,
-signed release baselines and recovery snapshots until their trial is closed.
+Before deleting a disposable VM disk, check that it is stopped and that no
+overlay uses it as a backing file (`qemu-img info --backing-chain`). Retain a
+verified off-device copy of any image needed for recovery; the older derivative
+experiment disks removed on 2026-10-28 were not recovery baselines. Keep active
+audit inputs until the process using them finishes. The dated reports preserve
+hashes and outcomes, but private qcow2 and raw audit inputs are not committed;
+some old audit payloads have been deleted, so their exact old gates require
+recreated inputs to rerun.
 
 ## Document groups
 

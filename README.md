@@ -39,18 +39,18 @@ no reference to this text, then file that.
 
 ---
 
-## Choose a path
+## Recorded work
 
-The [experiment map](docs/00-overview.md) separates runnable steps from VM evidence and physical-host plans.
+The [experiment map](docs/00-overview.md) links the commands to what each VM run actually showed.
 
-| Goal | Follow | Proven scope |
+| Experiment | Commands and evidence | Recorded scope |
 | --- | --- | --- |
-| Build the musl/Clang/OpenRC base VM | [Reproduce](docs/09-reproduce.md) → [configuration](docs/02-configuration.md) | A prior VM build; recheck current media and Gentoo tree. |
-| Add own-key Secure Boot, UKI and LUKS2 | [Encrypted boot runbook](docs/12-secureboot-luks.md) | A separate encrypted VM boot; the plain source disk remains a separate artifact. |
-| Use strict SELinux and private homes | [SELinux procedure](docs/04-selinux.md) | Strict/Enforcing single-user VM; privileged package code remains in the trust boundary. |
-| Port to Intel, AMD or NVIDIA hardware | [Host inventory and choices](docs/13-physical-host-port.md) → [boot trust](docs/23-physical-boot-trust.md) → [A/B contract](docs/20-physical-verity-ab-transaction.md) | Hardware-specific plan and VM tests; no physical boot acceptance. |
-| Understand a failure or exception | [Findings](docs/08-findings.md) → [exceptions](docs/07-exceptions.md) | Version-specific reproductions and fixes. |
-| Inspect the evidence trail | [Validation ledger](docs/21-validation-ledger.md) → [artifacts](artifacts/) | Historical run records, including rejected cases. |
+| musl/Clang/OpenRC base | [VM commands](docs/09-reproduce.md), [configuration](docs/02-configuration.md) | The VM built and booted; a new media and Gentoo tree need fresh checks. |
+| Own-key UKI and LUKS2 | [Encrypted boot sequence](docs/12-secureboot-luks.md) | A separate encrypted VM booted from the signed UKI. |
+| Strict SELinux and private homes | [Observed transition](docs/04-selinux.md) | The single-user VM booted strict/Enforcing; privileged package code remains in the trust boundary. |
+| Build and policy failures | [Findings](docs/08-findings.md), [exceptions](docs/07-exceptions.md) | Version-specific failures and tested fixes. |
+| Physical host adaptation | [Hardware inventory](docs/13-physical-host-port.md), [boot trust](docs/23-physical-boot-trust.md), [A/B contract](docs/20-physical-verity-ab-transaction.md) | Hardware-specific plans and VM tests; no physical boot acceptance. |
+| Validation trail | [Ledger](docs/21-validation-ledger.md), [artifacts](artifacts/) | Dated results and rejected cases. |
 
 ## Current validation boundary
 
