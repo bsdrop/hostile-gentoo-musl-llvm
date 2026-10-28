@@ -45,7 +45,7 @@ without checking the current denial and ebuild.
 | Home isolation | `user_u` desktop login, private home DAC/labels and negative access check ([SELinux audit](04-selinux.md#current-home-boundary-audit)) | Single user; privileged Portage remains trusted. |
 | Physical-profile service B | Own-key UKI/LUKS boot, complete host audit, full new-key B VM live gate and rejection of a corrupted B UKI with A recovery ([record](19-physical-service-presign-audit.md), [handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | Validly signed boot failure and physical GPU/NIC boot remain untested. |
 | Physical-profile A | Guest-exported sealed recovery image, one-shot and promoted-default own-key A boots with full live gates ([handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | Same userspace content as B; application-state rollback and physical boot remain untested. |
-| Force-off physical kernel | Clean Gentoo 7.3 build, signed modules, and direct NVMe/LUKS VM boot with SELinux Enforcing ([record](../artifacts/physical-force-module-off-nvme-boot-20261028.md)) | Direct boot bypassed Secure Boot; the new A/B UKI and physical devices remain untested. |
+| Force-off physical kernel | Clean Gentoo 7.3 build, signed modules, direct NVMe/LUKS boot and fresh own-key OVMF UKI boot with SELinux Enforcing ([record](../artifacts/physical-forceoff-ownkey-uki-boot-20261028.md)) | The new UKI used mutable ext4; verified-root A/B and physical devices remain untested. |
 | Intel, AMD and NVIDIA hosts | Inventory and build choices ([port plan](13-physical-host-port.md)) | No real-host acceptance. |
 
 The Secure Boot keys in the experiments are disposable. Secure Boot and

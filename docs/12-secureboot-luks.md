@@ -463,12 +463,16 @@ scripts/unlock-secure-vm.py --key-file ~/.local/state/gentooshit-secureboot/luks
 ```
 
 This helper waits for a passphrase prompt, reads an owner-only regular key file, sends its
-characters at 120 ms intervals for the emulated UART, and keeps its socket open while the guest consumes
+characters at 300 ms intervals after the prompt settles for the emulated UART, and keeps its socket open while the guest consumes
 the line and runs the KDF. It neither prints nor records serial bytes, and reports an explicit
 dracut rejection. A successful submission is not proof of unlocking.
 Disposable Unix-socket fixtures confirmed that it sent the test key after a
 passphrase prompt without printing it, and withheld the key when no prompt
 appeared. The real dracut prompt was subsequently exercised during two successful Gentoo boots.
+In a later [two-NVMe own-key trial](../artifacts/physical-forceoff-ownkey-uki-boot-20261028.md),
+120 ms submissions were rejected while the same key succeeded at 300 ms;
+the updated helper then reached OpenRC on its first key submission after
+a normal reboot.
 After it exits, attach `GENTOO_RUNTIME_DIR=qemu-run/secureboot python3 scripts/vmctl.py` if a
 serial log is useful; verify the result over SSH and in the guest. After unlocking,
 check

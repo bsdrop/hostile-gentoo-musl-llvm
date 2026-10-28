@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 PROMPT = re.compile(rb"(?:enter|provide|type)[^\r\n]{0,120}passphrase|passphrase[^\r\n]{0,120}(?:disk|volume|device)|password for[^\r\n]{0,120}(?:disk|volume|device)", re.I)
-CHAR_DELAY_SECONDS = 0.12
+CHAR_DELAY_SECONDS = 0.30
 
 
 def private_key(path: Path) -> bytes:
@@ -81,9 +81,11 @@ def main() -> int:
                 raise ConnectionError("QEMU serial socket closed before the passphrase prompt")
             recent = (recent + chunk)[-8192:]
             if PROMPT.search(recent):
-                # The emulated UART has a small FIFO. A physical-only kernel
-                # booted from emulated NVMe dropped characters at 20 ms; 120 ms
-                # delivered the same 64-byte key and reached normal login.
+                # The emulated UART has a small FIFO. A direct NVMe boot
+                # accepted 120 ms, but an own-key OVMF boot with two NVMe
+                # devices dropped characters at that pace. The same key
+                # unlocked at 300 ms after the complete prompt settled.
+                time.sleep(1.0)
                 for character in key:
                     serial.sendall(bytes((character,)))
                     time.sleep(CHAR_DELAY_SECONDS)

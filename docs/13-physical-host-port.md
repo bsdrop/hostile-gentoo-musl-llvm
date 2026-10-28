@@ -408,7 +408,11 @@ That clean kernel later passed a
 [direct NVMe/LUKS VM boot](../artifacts/physical-force-module-off-nvme-boot-20261028.md)
 with SELinux Enforcing, live signed-module load/unload and rejection of a
 signature-corrupted module. This direct boot bypassed UEFI Secure Boot.
-A matching signed A/B release and physical boot remain separate acceptance
+The [fresh own-key OVMF follow-up](../artifacts/physical-forceoff-ownkey-uki-boot-20261028.md)
+booted the clean kernel as a db-signed UKI from a separate NVMe ESP, passed
+the exact PK/KEK/db and LUKS/SELinux live gate twice, and confirmed the
+signed module still loads and unloads. That root was mutable ext4.
+A matching verified-root A/B release and physical boot remain separate acceptance
 steps. The trial also exposed a module-file mode issue under `umask 077`:
 normalize only public installed modules and indexes to `0644` and their
 directories to `0755`, then verify signatures and modes before release.
