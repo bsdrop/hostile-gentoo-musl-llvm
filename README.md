@@ -56,6 +56,8 @@ The [experiment map](docs/00-overview.md) links the commands to what each VM run
 
 The refreshed musl VM completed a full-LTO rebuild and booted an own-key UKI from LUKS2 with strict SELinux Enforcing ([run record](docs/11-refresh-validation.md)). A later physical-profile VM booted both signed, audited dm-verity slots and recovered A after a rejected B signature and after one external reset of a signed one-shot B ([A/B record](artifacts/physical-forceoff-ab-ownkey-vm-20261028.md), [reset record](artifacts/physical-forceoff-ab-hang-reset-vm-20261028.md)).
 
+A later [SELinux recheck](artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image) found stale package-install labels in the historical plain VM that its installed old verifier missed. The current verifier rejects them; a disposable clone passed after relabeling and rebooting. The original image remains unchanged.
+
 A separate watchdog kernel booted from a fresh own-key UKI, then recovered the same encrypted root after a real QEMU watchdog expiry ([trial](artifacts/physical-watchdog-i6300esb-ownkey-vm-20261028.md)). Its integration into a verified A/B release is in progress. Autonomous B-to-A watchdog recovery, application-consistent rollback and physical Intel, AMD or NVIDIA boots remain unverified. The [experiment map](docs/00-overview.md#verified-scope) lists each proved layer and its limit.
 
 ## Repo layout

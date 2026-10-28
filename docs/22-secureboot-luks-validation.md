@@ -84,6 +84,12 @@ audible playback, and Intel/NVIDIA/AMD host boot remain outside this VM run.
 The compact run record is in
 [artifacts/secureboot-gentoo-20261026.md](../artifacts/secureboot-gentoo-20261026.md).
 
+A [2026-10-28 recheck](../artifacts/selinux-postmerge-hook-20261026.md#separate-encrypted-vm-recheck)
+booted a disposable clone of this encrypted image. The current installed-path
+label check passed; the old image lacked the newer home-boundary helper, so
+the full current secure-guest verifier passed only after that helper was
+copied into the clone. The original qcow2 was not changed.
+
 ## Updated UKI in a disposable encrypted clone
 
 The follow-up [update run](../artifacts/secureboot-update-20261026.md) kept

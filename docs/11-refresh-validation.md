@@ -15,6 +15,15 @@ current validation boundary.
 | Own-key Secure Boot and LUKS Gentoo boot | Real signed Gentoo UKI booted twice from LUKS2; Secure Boot, strict/enforcing SELinux, encrypted swap, SSH, and confined headless desktop passed after reboot |
 | Physical Intel/AMD/NVIDIA host | One AMD host inventoried and kernel-config candidates checked; no physical installation |
 
+**2026-10-28 follow-up:** The historical plain qcow2 still had three LVM2
+udev rules and 899 additional installed paths labeled `portage_tmp_t`. Its
+installed older verifier had passed; the current repository verifier rejected
+the labels. A disposable clone passed after targeted relabeling and reboot.
+The separate older encrypted snapshot had no such temporary labels but lacked
+the newer home-boundary helper; the current complete secure-guest gate passed
+after that helper was copied into a disposable clone. The original images
+remain unchanged. See the [follow-up record](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image).
+
 The installed-disk and migration QEMUs were limited to host logical CPUs 4 and 5, which
 map to different physical cores. It has two guest vCPUs and nice level 10.
 The earlier live VM's affinity change did not restart its active `@world` build.
