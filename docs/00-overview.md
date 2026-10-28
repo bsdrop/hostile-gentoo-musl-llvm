@@ -1,20 +1,20 @@
-# Guide to this repository
+# Experiments and verified scope
 
-This page is the short route through the project. The numbered documents
-explain how to build and inspect a system; [the validation ledger](21-validation-ledger.md)
-and `artifacts/` retain the chronological VM experiments. A successful old
-run is evidence for that exact image and software tree, so rerun the checks
-before applying a procedure to a newer Gentoo tree or another machine.
+This page maps the recorded builds to their commands and evidence. The
+numbered documents retain the steps and observations; [the validation
+ledger](21-validation-ledger.md) and `artifacts/` retain the chronological VM
+experiments. An old pass describes its exact image and software tree. Repeating
+the commands on a newer Gentoo tree or another machine requires fresh checks.
 
-## Pick a route
+## Recorded paths
 
-| If you want to… | Read in this order | Stop point |
+| Recorded work | Commands and explanation | What the evidence covers |
 | --- | --- | --- |
-| Reproduce the musl/Clang/OpenRC base | [VM procedure](09-reproduce.md) → [configuration](02-configuration.md) → [SELinux](04-selinux.md) | A disposable plain-disk VM with reviewed strict/Enforcing transition. |
-| Add LUKS2 and your own Secure Boot keys | [Encrypted boot](12-secureboot-luks.md) → [verified root](16-verified-root.md) | A separate signed UKI VM; keep the source disk and recovery path until verified. |
-| Understand a specific break | [Findings](08-findings.md) → [exceptions](07-exceptions.md) | The exact dependency, version, failure and narrow workaround. |
-| Plan a physical Intel/AMD/NVIDIA install | [Host inventory](13-physical-host-port.md) → [boot trust](23-physical-boot-trust.md) → [A/B contract](20-physical-verity-ab-transaction.md) | A plan and VM evidence; no physical machine is certified. |
-| Audit the claims | [Validation ledger](21-validation-ledger.md) → linked `artifacts/` record → verifier source and inputs | The raw success and rejection evidence for a specific trial. |
+| musl/Clang/OpenRC base and SELinux transition | [VM commands](09-reproduce.md), [configuration](02-configuration.md), [observed SELinux sequence](04-selinux.md) | The plain-disk VM reached strict/Enforcing with confined logins. |
+| LUKS2 and own-key Secure Boot | [Encrypted boot commands](12-secureboot-luks.md), [verified root experiments](16-verified-root.md) | A separate signed UKI VM booted; its source disk and recovery path were retained during validation. |
+| Build and policy failures | [Findings](08-findings.md), [exceptions](07-exceptions.md) | The dependency, version, observed failure and narrow workaround for each recorded case. |
+| Intel/AMD/NVIDIA host adaptation | [Host inventory](13-physical-host-port.md), [boot trust](23-physical-boot-trust.md), [A/B contract](20-physical-verity-ab-transaction.md) | Hardware choices and VM evidence; no physical machine was certified. |
+| Claim-by-claim evidence | [Validation ledger](21-validation-ledger.md), linked `artifacts/` record, verifier source and inputs | The success and rejection evidence for a particular trial. |
 
 The plain VM procedure ends before encrypted boot. The LUKS2/UKI procedure
 creates a **separate** disk and key hierarchy. The physical-host documents

@@ -1,6 +1,6 @@
 # Validation ledger
 
-This is the archived map of VM experiments and their evidence. It records what was observed at each stage; use [the project guide](00-overview.md) and [the reproducible VM path](09-reproduce.md) for instructions. A recorded run does not prove that a current Gentoo tree or a physical host behaves the same.
+This is the archived map of VM experiments and their evidence. It records what was observed at each stage; the [experiment map](00-overview.md) locates each result and the [VM command record](09-reproduce.md) shows how it was produced. A recorded run does not prove that a current Gentoo tree or a physical host behaves the same.
 
 ## Topic and experiment map
 

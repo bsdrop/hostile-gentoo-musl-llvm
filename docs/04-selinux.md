@@ -4,26 +4,92 @@ Getting SELinux working on a musl/clang/OpenRC system that is not on a SELinux p
 findings came from this work. Cross-references point to [07-exceptions.md](07-exceptions.md) for the
 short exception entries.
 
-For the **current strict/Enforcing procedure**, start at
-[Tighter policy for the refreshed guest](#tighter-policy-for-the-refreshed-guest)
-and follow the transition in [the VM runbook](09-reproduce.md#4-boot-and-verify).
-The blocker list below explains earlier failures, including fixes that are
-version-specific; it is not a set of policy rules to load wholesale.
+The sequence below is what worked in the refreshed VM. The [install record](09-reproduce.md)
+has the host launch and media commands; the blocks here ran as root **inside
+that guest**. The blocker list farther down records failures from particular
+Gentoo trees, not policy rules to load wholesale.
 
-## Result
+## What the refreshed musl VM did
 
-The earlier completed image used enforcing `targeted` policy. The refreshed encrypted,
-own-key Secure Boot VM now runs **strict/Enforcing** with a confined desktop login;
-see [11-refresh-validation.md](11-refresh-validation.md) and
-[12-secureboot-luks.md](12-secureboot-luks.md). In the earlier image, the
-filesystem was labeled (`/sbin/init` → `init_exec_t`, `/` → `root_t`), processes were labeled
-(`ps -eZ` showed `init_t`, `kernel_t`), and root login was mapped to
-`sysadm_u:sysadm_r:sysadm_t`, a confined admin domain rather than `unconfined_t`.
-`__default__` mapped to `unconfined_u`. There were no AVC denials at boot.
+The [fresh install](09-reproduce.md) rebuilt the musl/LLVM/OpenRC system and
+left SELinux `targeted` and permissive. On the first installed-disk boot we
+ran these checks:
 
-The system first ran in permissive mode so that denials were logged without locking out SSH while the
-labeling and policy settled, then moved to enforcing after the denials were resolved (see "Reaching
-enforcing" below).
+```sh
+sestatus
+getenforce
+id -Z
+semanage login -l
+grep pam_selinux /etc/pam.d/system-login
+ls -Zd /home /home/desktop
+auditctl -s
+```
+
+The loaded policy was `targeted`, root entered `sysadm_t`, ordinary logins
+mapped to `user_u`, `/home` was `0711`, the desktop home was `0700`, and audit
+reported `lost=0`. The active PAM stack had both SELinux session hooks.
+After powering off and taking a qcow2 snapshot, we booted the same disk and
+changed the policy:
+
+```sh
+/root/selinux-setup/stage-strict.sh
+reboot
+sestatus
+getenforce
+```
+
+The next boot loaded `strict` in permissive mode. A `desktop` login entered
+`user_t`; Sway and PipeWire reached the VM display and HDA sink. `ausearch`
+initially claimed there were no AVCs, but the root-only audit log contained
+runtime-directory denials. The
+[record](11-refresh-validation.md#strict-policy-permissive-trial) shows those
+AVCs. After another powered-off snapshot, we made the first enforcing
+transition:
+
+```sh
+/root/selinux-setup/setup-enforcing.sh
+reboot
+```
+
+The first enforcing boot kept SSH working but exposed real desktop failures:
+`/run/user` had the wrong labels, and PipeWire/WirePlumber lacked narrow
+permissions. We corrected the labels, added the
+[reviewed runtime rules](../config/selinux/desktop_runtime.te), and rebooted
+again. The current helper includes those fixes. On that later enforcing boot,
+we checked:
+
+```sh
+getenforce
+id -Z
+/root/verify-hostile.sh
+```
+
+It returned `Enforcing`, root entered
+`sysadm_u:sysadm_r:sysadm_t`, and a desktop login reached
+`user_u:user_r:user_t`. The verifier had zero failed checks; Sway,
+PipeWire and the HDA sink worked under confinement. Audit still had
+unrelated denials, so this result does not mean the log was empty. The
+separate [final kernel run](11-refresh-validation.md#final-strict-kernel-and-source-image)
+booted `7.3.0-gentoo-strict` and passed
+`/root/verify-hostile.sh --final-kernel`. A later separate LUKS2 disk booted
+that kernel from an own-key signed UKI.
+
+`stage-strict.sh` checked the loaded policy, PAM hooks, SSH settings and
+required modules before relabeling. `setup-enforcing.sh` checked those again
+and required running auditd. The historical `qa_local.te` was **not** loaded
+by default. Someone repeating this on a different Gentoo tree can use the
+same commands, but must inspect their own `/var/log/audit/audit.log` and
+verify each needed rule before enforcing. The
+[denial record](#reviewing-a-denial-without-broadening-home) and
+[home boundary audit](#current-home-boundary-audit) show how we did that.
+
+## Earlier targeted-policy result
+
+The first completed image used `targeted`/Enforcing. `/sbin/init` had
+`init_exec_t`, `/` had `root_t`, and root login entered
+`sysadm_u:sysadm_r:sysadm_t`; `__default__` still mapped to `unconfined_u`.
+That older result is distinct from the refreshed strict-policy and encrypted
+boots recorded above.
 
 ## Blockers, in the order they occurred
 
@@ -83,34 +149,21 @@ automatically at boot (dmesg shows `SELinux: Initializing` and the policy capabi
 side is in `kernel-base.fragment` (`SECURITY_SELINUX`, `AUDIT`, `CONFIG_LSM=...,selinux`,
 `EXT4_FS_SECURITY`).
 
-## Reaching enforcing
+## Earlier targeted-policy enforcing transition
 
-Starting from permissive, the historical steps were:
+In that older permissive boot, auditd recorded denials before the mode change.
+The transition relabeled the filesystem and ran `restorecon -RF /root`.
+It enabled `ssh_sysadm_login`, mapped root to `sysadm_u`, reviewed the AVCs,
+and only then selected enforcing and rebooted. `/root` had initially
+been `default_t`; `sshd_t` could not search it and login failed before a
+shell appeared. The narrow relabel fixed that failure. OpenRC service control
+from `sysadm_t` still required root authentication through `run_init`.
 
-The installer enables `auditd` for the first permissive boot so its AVC records are available to
-review before this transition.
-
-1. Relabel the whole filesystem: `setfiles -F ... file_contexts /`.
-2. Relabel `/root` explicitly. This is the common blocker: `/root` is often left `default_t`, which
-   `sshd_t` cannot `search`, so every login fails before a shell starts (the visible symptom is
-   `/bin/bash: Permission denied` or `Could not chdir to home directory /root`). `restorecon -RF /root`
-   sets it to `user_home_dir_t`.
-3. `setsebool -P ssh_sysadm_login on` before flipping to enforcing. This lets an SSH login reach the
-   `sysadm_r` role and is the anti-lockout switch; without it, confining root would lock SSH out.
-4. `semanage login -a -s sysadm_u root` to map root to the confined `sysadm_u`/`sysadm_t`.
-5. Review AVC denials from this guest. `config/selinux/qa_local.te` records permissions granted in
-   the historical run; the helper does not load it by default because current policy and services
-   can differ. If every rule remains justified, pass `--load-reviewed-local-policy` to the helper.
-6. Confirm auditd is enabled and running, set `SELINUX=enforcing`, reboot. OpenRC service
-   control from a confined `sysadm_t` session invokes `run_init` and requires root
-   authentication; the helper checks the already running daemon instead of bypassing that gate.
-
-In the historical run the system booted enforcing, `id -Z` showed
-`sysadm_u:sysadm_r:sysadm_t`, and `ausearch -m AVC -ts boot` reported no enforced
-(`permissive=0`) denials. The glibc image used the same procedure with the `mcs` policy; it needed
-only the relabel and the boolean/login mapping, no module. The current helper is now specific to
-the refreshed strict-policy guest; these older targeted/mcs results are historical evidence.
-The refreshed guest was subsequently verified independently.
+The historical `qa_local.te` records the old grants; the current strict
+helper does not load it by default. The old targeted boot reached
+`sysadm_u:sysadm_r:sysadm_t`, while the later glibc experiment used `mcs`.
+Neither is evidence that an unreviewed module belongs in a new strict-policy
+install.
 
 ## Tighter policy for the refreshed guest
 
@@ -302,6 +355,8 @@ enforcing root; initial `setup-enforcing.sh` installs it too. The
 device nodes, crypt/Btrfs/SELinux hooks and private-material exclusions
 before exporting UKI inputs. See the [boot record](../artifacts/btrfs-versioned-root-20261026.md).
 
+## Lock the SELinux kernel switches
+
 The bring-up kernel deliberately has `CONFIG_SECURITY_SELINUX_BOOTPARAM=y` and
 `CONFIG_SECURITY_SELINUX_DEVELOP=y` so permissive boots and rescue are possible. The installed 7.3.0
 Kconfig says the former permits `selinux=0`, while the latter starts permissive unless
@@ -324,10 +379,14 @@ grep -F "vmlinuz-$(make -s kernelrelease)" /boot/grub/grub.cfg
 ```
 
 Confirm GRUB will select the strict entry before rebooting. Run
-`/root/verify-hostile.sh --final-kernel` after the reboot. This final stage has
-not yet been validated on the refreshed image; it must not be described as complete until the boot
-and checks pass. The earlier permissive-capable kernel remains a selectable GRUB entry until it is
-removed after that verification; leaving it available is a console-access bypass of the final
-hardening. Recovery from a failed final kernel uses the powered-off snapshot. This VM does not use
-Secure Boot, so it does not claim protection against a host operator who can replace its disk or
-firmware.
+`/root/verify-hostile.sh --final-kernel` after the reboot. The refreshed
+plain-disk VM **did** boot `7.3.0-gentoo-strict` and pass this check; the
+[run record](11-refresh-validation.md#final-strict-kernel-and-source-image)
+also verifies its confined desktop. The earlier permissive-capable kernel
+remains a selectable GRUB entry until it is removed after verification;
+leaving it available is a console-access bypass of the final hardening.
+Recovery from a failed final kernel uses the powered-off snapshot. That
+plain-disk VM has no Secure Boot protection against an operator replacing
+its disk or firmware. The [separate encrypted image](12-secureboot-luks.md)
+later booted the final kernel from an own-key signed UKI and LUKS2; neither
+VM result certifies physical hardware.

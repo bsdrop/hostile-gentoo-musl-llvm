@@ -2,9 +2,9 @@
 
 This page separates checks performed against the 2026-10-24 Gentoo tree from the earlier completed
 musl and glibc experiments. It records what the refreshed scripts have actually reached.
-It is a dated evidence log, not an installation procedure. Use the
-[VM runbook](09-reproduce.md) for commands and the
-[project guide](00-overview.md) for the current validation boundary.
+It is a dated evidence log. The [VM command sequence](09-reproduce.md)
+contains the commands; the [experiment map](00-overview.md) summarizes the
+current validation boundary.
 
 | Refreshed stage | Observed state through 2026-10-26 |
 | --- | --- |
