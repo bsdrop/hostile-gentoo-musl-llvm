@@ -60,14 +60,26 @@ remained after the run.
 
 The first host run failed closed after the old 20-minute `diff` timeout;
 it produced no success report. The FUSE comparisons on this two-core host
-were slower than the direct guest mounts. The final run allowed up to two
+were slower than the direct guest mounts. The first successful run allowed up to two
 hours per comparison while keeping the 1 MiB output cap and exact output
-requirements. The final run took about two hours and twelve minutes. After it
+requirements. It took about two hours and twelve minutes. After it
 had started, the dependency loader was strengthened to hash exact source
 bytes *before* compiling them, preventing an unreviewed source or poisoned
 bytecode from executing first. That loader change was covered by focused
-tests; the completed full-image run used the preceding loader revision and
-the same content comparison logic.
+tests; that first successful full-image run used the preceding loader revision
+and the same content comparison logic.
+
+A second **complete** host run used the strengthened loader from the start
+under `python3 -I`. It again accepted all 742,152 common entries, 47 module
+archive entries and both complete 32 GiB dm-verity ranges before and after
+FUSE inspection. It exited 0 with an empty error log and the **same** report
+SHA-256, `b0e5b4156540da7bd13156dfc339f4d7dc7d03029ffd53b685ee5ec1cb471996`.
+The new-image FUSE metadata walk paused for several minutes with one pending
+request, then resumed without intervention; the two final verity passes
+completed. Its old/new FUSE mounts and temporary reflink views were gone
+after exit, and the source bundle remained `ro=true`. A queued new-key B
+signer has started its **own** mandatory repeat of this gate; that signature
+is not claimed here.
 
 ## Signer gate and limits
 
