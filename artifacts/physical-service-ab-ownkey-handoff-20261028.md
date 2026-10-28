@@ -53,6 +53,20 @@ SHA-256
 It has **no A UKI** and is **not bootable under the new varstore** until
 the new-key B UKI is signed and both slots and fallback are installed.
 
+Before publication, UDisks attached and mounted **only the disposable
+trial ESP** read-write. The FAT inventory contained exactly the old-key B
+and fallback UKIs plus the two loader seed files. Both old UKIs retained
+their pinned SHA-256, and the GPT partition remained the inventoried
+partition 1 with PARTUUID `e1fe58c9-4732-4853-a083-894a9a2bf462`.
+The writable mount changed FAT metadata even without a file copy, so the
+trial `esp.raw` was restored from the sealed pre-publish snapshot and
+rechecked against SHA-256
+`89cf1b40b497a062eb887ec5b6590a53debe5ab62d357b203bf9e5f21c8132f7`.
+The mount and loop were detached. The A independent postcopy verifier
+accepted the original A UKI again; a publication preflight with no B UKI
+failed before attaching the ESP. These are preparation checks, not an A/B
+boot or a successful publication.
+
 The unrelated server VM remains running. This run's project QEMU trials
 and host audits are confined to host CPUs 10–11; the A staging VM used
 2 vCPUs and 4 GiB RAM. The temporary printable LUKS slot 3
