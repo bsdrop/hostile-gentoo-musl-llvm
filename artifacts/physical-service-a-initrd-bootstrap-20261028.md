@@ -49,11 +49,11 @@ manifest. The signer's B trial now explicitly rejects `--verity-slot A`
 before inspecting an export or reaching the signing key.
 
 The A manifest and initrd are private, unsigned inputs under ignored
-`qemu-run/`. No `@physical-service-A` subvolume was installed, no A UKI was
-signed, and no A boot or fallback was claimed. Those steps require an
-export of the VM's installed A bytes through the new A host pre-sign gate,
-own-key UKI signing, live A verification and an actual A reboot before using it as a
-known-good recovery slot.
+`qemu-run/`. The A subvolume has since been staged and exported from a
+disposable VM clone, but no A UKI was signed and no A boot or fallback was
+claimed. The exported bytes still need the A host pre-sign gate, own-key
+UKI signing, live A verification and an actual A reboot before A can be
+used as a known-good recovery slot.
 
 A stopped copy of the physical B service VM's `root.raw`, `esp.raw` and
 own-key `OVMF_VARS.fd` was reflinked to a separate private encrypted Btrfs
@@ -62,7 +62,6 @@ by the operator, unused by QEMU and unmounted. The new subvolume is mode
 `0700`; its OVMF copy has the source SHA-256
 `a81099bcd91aa65c1312bcc9e403be01dd7a5668d680dbb48da70426ed9ac637`.
 A separate `0700`, `ro=true` Btrfs snapshot preserves the stopped baseline.
-The clone has not been booted or changed inside its LUKS store yet.
 
 A private `0700` **unsigned UKI export** now contains the six reviewed
 physical-service inputs. Five files were copied from the existing B export;
@@ -74,14 +73,14 @@ operator-owned mode `0600`. The bzImage's embedded config matched the
 exported config, SHA-256
 `39551a324c2bf677068230d0ff497045d3bb2e173f492bb8a3de83830c3e1ae1`.
 The physical NVMe/AMD/Realtek file-backed dm-verity Kconfig gate passed.
-This validates staged inputs, not an A signature or an installed A root.
+This validates staged inputs, not an A signature or successful A boot.
 
 The A signer gate is now fixed to this manifest and the audited B data/tree
 digests. It requires an encrypted, private read-only Btrfs bundle with only
 `root.ext4` and `root.hash`, fs-verity on the tree, and two complete data
 SHA-256 plus dm-verity passes. A trial bundle was reflinked from the sealed
 B host inputs, protected with fs-verity and snapshotted read-only for a
-**gate-code fixture**; this is not an export from the VM's future A store.
+**gate-code fixture**; this is not an export from the VM's actual A store.
 The real six-input A export passed the kernel, embedded config and initrd
 checks, then the signer rejected a missing A bundle before creating a UKI.
 The B signer path likewise still reached its pinned initrd gate and rejected
@@ -104,7 +103,7 @@ remeasured the tree and confirmed both input subvolumes remained `ro=true`.
 Its private JSON report SHA-256 is
 `3ca585bd71bd8fd3e4b249b77ad1e8af2aa0b65f8180b0ecdab1889419ae88a3`;
 the error log is empty. These inputs were copied from the reviewed B host
-bundle, not exported from the not-yet-created A slot in the VM. The same
+bundle, not exported from the A slot in the VM. The same
 gate must run on that later export before signing an A UKI.
 
 A separate negative control copied the same two files through a writable
@@ -115,3 +114,69 @@ differs from reviewed B bytes` at the full data SHA gate; it produced no
 success report and never reached dm-verity for that changed image. Both
 negative-control subvolumes and files were removed. The positive A fixture
 remained `ro=true` with exactly its two original files.
+
+## Actual A store staging and export
+
+The stopped physical service disk was booted twice with its own-key OVMF
+and signed B UKI, on 2 vCPUs pinned to host CPUs 10–11. It had no guest NIC
+or Virtio storage. A temporary printable LUKS keyslot 3 was added **only to
+the writable clone** for serial input; the source and read-only baseline
+still showed slots 0–2, and both the original binary key and temporary
+key passed a clone-only test unlock. The key lives in owner-only tmpfs and
+was never printed, placed in QEMU arguments or written into the guest.
+
+Both boots reached `BootCurrent=0004`, strict SELinux Enforcing, a confined
+`sysadm_u:sysadm_r:sysadm_t` login and the B dm-verity root. From that
+running B, a separate temporary writable top-level Btrfs mount created
+`@physical-service-A` as a **read-only snapshot** of
+`@physical-service-B`; it was then unmounted. A had the expected root-owned
+mode-`0600` 32 GiB image and 270,553,088-byte tree, tree SHA-256
+`30c584daacf45e15fe17055cf35a78782e43032f63b5162de5c5f444860f623f`,
+and passed a complete guest `veritysetup verify` against root hash
+`e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c`.
+After the writable mount was removed, the normal read-only store exposed
+the A snapshot as `ro=true`, while the running B mapper kept its reviewed
+root hash. The guest shut down normally; the clone's OVMF varstore still
+passed the exact own-key certificate gate. A first console recheck failed
+only because the check script assumed one space after `root hash:` in
+`veritysetup status`; a whitespace-aware check then passed without changing
+the VM's verified mapping.
+
+A fresh 48 GiB sparse ext4 disk, UUID
+`a5e1b3e8-94ac-48b0-87f2-1dc6b07efb09`, was attached as a third NVMe
+for the second B boot. The guest confirmed A was read-only, copied only
+its image and tree, checked their lengths and tree digest, synchronized the
+files, unmounted the transport disk and shut down. The host opened that
+transport disk through a **read-only loop and ext4 superblock**, with no
+other visible mount alias. The copied tree SHA-256 matched the value above;
+the complete exported A image SHA-256 was
+`e28118aabd66bbc5a45e8e2d398bb35f3dba867e9a3cf0d158c3daf668621104`,
+identical to the reviewed B bytes. The transport disk is not a trust anchor:
+the exported files still need sealing on encrypted host Btrfs and the full
+A pre-sign gate before an A UKI can be signed.
+
+## Separate own-key A/B signing trial prepared
+
+The original service VM's signing private keys were disposed of after its
+B trial. A **new disposable** RSA-4096 PK, KEK and db hierarchy was made
+under owner-only `/run/user/1000` tmpfs for an A/B VM trial. The private
+keys never entered the repository, guest disks or ESP. Public certificate
+DER SHA-256 pins are PK
+`96e493832d556593436a56f0b9c2a1aeed2b563f98026b1c9a35dee42a0f3dfa`,
+KEK
+`b8a65d8eab92ff5fe241b482efc7734bba7156580a1726ac58d772e22b664dde`,
+and db
+`68bfb03f00145353438dce03ae4be5c6285d6494c388d7f0cd2d23975c5ed983`.
+Each private/public pair matched and files were mode `0600`. Public-only
+copies were retained separately from the private keys.
+
+A fresh blank OVMF template enrolled only those three certificates, with
+Microsoft trust disabled. The new varstore SHA-256 was
+`a1488e12f35a33f55cd0d0682c6a1138690112a1cf6033a735f5738a1a95a30d`;
+the exact own-key varstore verifier passed using only the public copies.
+An additional encrypted-Btrfs disk subvolume reflinked the stopped clone's
+A-containing LUKS root and ESP and holds that new varstore. It has not
+booted. Before a new-key A/B trial, **both** B and A UKIs must be signed
+under this same db key after their separate host pre-sign gates. The old B
+UKI in the copied ESP is signed by the earlier disposable key and cannot
+serve as a known-good boot under the new varstore.

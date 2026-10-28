@@ -12,8 +12,9 @@ are fixed to `@physical-service-B`. The generic
 service is therefore invalid. An [unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
 has since passed the archive and manifest gates. A separate A host signer
 gate and unsigned export exist, while the B signer remains B-only and the
-live postboot checker now has a separately pinned A mode. No A UKI or boot
-has exercised it; A is not yet a bootable slot.
+live postboot checker now has a separately pinned A mode. A read-only A
+image/tree snapshot has been staged and exported from a B-booted VM clone,
+but no A UKI or A boot has exercised it; A is not yet a bootable slot.
 
 ## Release identities and custody
 
