@@ -1,61 +1,74 @@
-# 00 · Overview
+# Guide to this repository
 
-This page describes the project, the target configuration, and the result. It can be read on its own.
+This page is the short route through the project. The numbered documents
+explain how to build and inspect a system; [the validation ledger](21-validation-ledger.md)
+and `artifacts/` retain the chronological VM experiments. A successful old
+run is evidence for that exact image and software tree, so rerun the checks
+before applying a procedure to a newer Gentoo tree or another machine.
 
-## Goal
+## Pick a route
 
-Build a Gentoo system that combines a set of supported but rarely-combined options, and record where
-the ecosystem breaks under that combination. A successful result is either:
+| If you want to… | Read in this order | Stop point |
+| --- | --- | --- |
+| Reproduce the musl/Clang/OpenRC base | [VM procedure](09-reproduce.md) → [configuration](02-configuration.md) → [SELinux](04-selinux.md) | A disposable plain-disk VM with reviewed strict/Enforcing transition. |
+| Add LUKS2 and your own Secure Boot keys | [Encrypted boot](12-secureboot-luks.md) → [verified root](16-verified-root.md) | A separate signed UKI VM; keep the source disk and recovery path until verified. |
+| Understand a specific break | [Findings](08-findings.md) → [exceptions](07-exceptions.md) | The exact dependency, version, failure and narrow workaround. |
+| Plan a physical Intel/AMD/NVIDIA install | [Host inventory](13-physical-host-port.md) → [boot trust](23-physical-boot-trust.md) → [A/B contract](20-physical-verity-ab-transaction.md) | A plan and VM evidence; no physical machine is certified. |
+| Audit the claims | [Validation ledger](21-validation-ledger.md) → linked `artifacts/` record → verifier source and inputs | The raw success and rejection evidence for a specific trial. |
 
-- a bootable install that meets all target options, or
-- a reproducible record of where it breaks and why.
+The plain VM procedure ends before encrypted boot. The LUKS2/UKI procedure
+creates a **separate** disk and key hierarchy. The physical-host documents
+describe hardware choices and acceptance gates; they are not a generic
+installer for arbitrary computers.
 
-The priority is an accurate, reproducible record and an install path whose claims match direct tests.
+## What this combination targets
 
-## Target configuration
+The first image combines amd64 musl, Clang/LLD, OpenRC, hardened toolchain
+flags, full LTO, SELinux, Wayland without Xorg/XWayland, PipeWire without a
+PulseAudio daemon and as many package tests as the dependency graph permits.
+GCC can still arrive as a build dependency. The glibc image tests GNOME,
+KDE and browsers when the musl/logind combination blocks them. Deviations
+from either target are recorded in [exceptions](07-exceptions.md).
 
-- amd64, musl (not glibc)
-- LLVM/Clang toolchain with lld as the default (GCC may appear as a build dependency) — required
-- OpenRC (not systemd)
-- Hardened toolchain: PIE, SSP, `_FORTIFY_SOURCE`, RELRO/BIND_NOW, kernel hardening
-- SELinux, enabled if feasible
-- Wayland only; no Xorg/XWayland server unless a dependency forces it
-- PipeWire (not PulseAudio)
-- LTO: ThinLTO for bring-up, then full `-flto`
-- Tests enabled where feasible (`FEATURES=test`)
+The dominant friction in the base stack is global `FEATURES=test`: it changes
+dependency resolution and can pull X11 back into a no-X11 build. SELinux
+integration on a musl/LLVM profile adds its own policy, labeling, PAM and
+Portage constraints. Start with [findings](08-findings.md) when one of these
+steps fails; do not apply an old local policy module or package override
+without checking the current denial and ebuild.
 
-A target option is never weakened silently. Each deviation is minimal and is recorded in
-[07-exceptions.md](07-exceptions.md).
+## Verified scope
 
-## Result
+| Layer | Direct evidence | Limit |
+| --- | --- | --- |
+| Refreshed musl VM | Full-LTO `@world`, own-key signed UKI/LUKS2 boot and strict SELinux Enforcing ([run record](11-refresh-validation.md)) | A particular VM and Gentoo tree. |
+| Home isolation | `user_u` desktop login, private home DAC/labels and negative access check ([SELinux audit](04-selinux.md#current-home-boundary-audit)) | Single user; privileged Portage remains trusted. |
+| Physical-profile service B | Own-key VM boot, complete image/content comparison and host pre-sign gate ([record](19-physical-service-presign-audit.md)) | No physical GPU/NIC boot; later B new-key signature is pending. |
+| Physical-profile A | Guest-exported sealed recovery image and independently checked own-key A UKI ([handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | A has not booted or passed a live gate. |
+| Intel, AMD and NVIDIA hosts | Inventory and build choices ([port plan](13-physical-host-port.md)) | No real-host acceptance. |
 
-This table describes the original completed image. The newer-tree rebuild is tracked in
-[11-refresh-validation.md](11-refresh-validation.md).
+The Secure Boot keys in the experiments are disposable. Secure Boot and
+dm-verity authenticate the selected generation but do not by themselves
+provide freshness, unattended recovery, protection from compromised root,
+or application-consistent rollback. The [A/B contract](20-physical-verity-ab-transaction.md)
+lists the additional gates.
 
-| Target | Status |
-|---|---|
-| amd64 / musl | Met. musl confirmed, no glibc. |
-| LLVM/Clang/lld | Met. clang with `ld.lld` as default; GCC was later pulled as a build dependency. |
-| OpenRC | Met. No systemd. |
-| SELinux | Met. Enabled at boot, targeted policy, filesystem labeled, **enforcing** with `root` mapped to `sysadm_t`. |
-| Wayland / PipeWire | Met. Installed with no xorg-server and no pulseaudio. |
-| LTO / PIE / hardening | Met. Full `-flto` and PIE/SSP/FORTIFY/RELRO applied globally. |
-| Tests | Partial. Global `test` kept; narrow per-package exceptions (see [08-findings.md](08-findings.md)). |
+## Document groups
 
-## Main finding
-
-Global `FEATURES=test` is the largest source of breakage on this stack. It enables the `test` USE
-flag everywhere, which produces REQUIRED_USE conflicts, circular bootstrap dependencies, and pulls
-X11 back in through `glib`, `dbus`, and `dconf` test dependencies, against the no-X11 target. See
-[08-findings.md](08-findings.md).
-
-## Index
-
-- VM setup and why not the host: [01-environment.md](01-environment.md)
-- The configuration: [02-configuration.md](02-configuration.md)
-- The install: [03-install-walkthrough.md](03-install-walkthrough.md)
-- Harder areas: [04-selinux.md](04-selinux.md), [05-wayland-pipewire.md](05-wayland-pipewire.md), [06-full-lto.md](06-full-lto.md)
-- Deviations: [07-exceptions.md](07-exceptions.md). Findings: [08-findings.md](08-findings.md)
-- Reproduce: [09-reproduce.md](09-reproduce.md)
-- Newer-tree validation: [11-refresh-validation.md](11-refresh-validation.md)
-- Physical host adaptation and its unverified boundaries: [13-physical-host-port.md](13-physical-host-port.md)
+- **Build the base:** [environment](01-environment.md),
+  [configuration](02-configuration.md), [install walkthrough](03-install-walkthrough.md),
+  [reproduce](09-reproduce.md), [musl code](musl-code.md).
+- **Understand the combination:** [SELinux](04-selinux.md),
+  [Wayland/PipeWire](05-wayland-pipewire.md), [full LTO](06-full-lto.md),
+  [exceptions](07-exceptions.md), [findings](08-findings.md),
+  [musl final report](10-final-report-musl.md), [glibc code](glibc-code.md).
+- **Encrypted boot and recovery:** [refresh validation](11-refresh-validation.md),
+  [own-key UKI/LUKS2](12-secureboot-luks.md), [off-device Btrfs backup](15-btrfs-offdevice-backup.md),
+  [verified root](16-verified-root.md), [encrypted VM run record](22-secureboot-luks-validation.md).
+- **Physical adaptation:** [host port](13-physical-host-port.md),
+  [kernel candidates](14-kernel-candidates.md), [physical verified root](17-physical-verified-root-candidate.md),
+  [service content audit](18-physical-service-content-audit.md),
+  [host pre-sign audit](19-physical-service-presign-audit.md),
+  [A/B release contract](20-physical-verity-ab-transaction.md),
+  [boot trust and recovery](23-physical-boot-trust.md).
+- **Evidence:** [validation ledger](21-validation-ledger.md) and `artifacts/`.

@@ -1,5 +1,13 @@
 # Off-device Btrfs backup and recovery
 
+This page combines the backup procedure and its recovery checks. Start with
+[what reflinks cover](#what-reflinks-cover), then follow
+[export](#export), [signed publication](#publish-a-signed-generation),
+[off-device copy](#copy-the-keyed-generation-to-another-disk), and
+[restore verification](#restore-verification). The linked artifacts are
+dated trials; authenticate and restore **both** root and home generations
+for the current separate-home layout.
+
 ## What reflinks cover
 
 A Btrfs snapshot already shares unchanged extents with its parent. A reflink

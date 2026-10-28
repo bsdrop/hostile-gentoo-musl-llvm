@@ -1,7 +1,7 @@
 # Verified root direction
 
 The normal A/B UKIs currently select writable Btrfs subvolumes inside one
-LUKS2 root. The [physical handoff](13-physical-host-port.md#two-boot-environments-before-a-physical-trial)
+LUKS2 root. The [physical handoff](23-physical-boot-trust.md#two-boot-environments-before-a-physical-trial)
 checks an offline B and later checks the ESP from A, leaving a time window
 where B can change. A reflink is a fast copy for experiments, not an integrity
 root. The [signed rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)

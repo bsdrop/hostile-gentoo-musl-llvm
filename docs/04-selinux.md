@@ -4,6 +4,12 @@ Getting SELinux working on a musl/clang/OpenRC system that is not on a SELinux p
 findings came from this work. Cross-references point to [07-exceptions.md](07-exceptions.md) for the
 short exception entries.
 
+For the **current strict/Enforcing procedure**, start at
+[Tighter policy for the refreshed guest](#tighter-policy-for-the-refreshed-guest)
+and follow the transition in [the VM runbook](09-reproduce.md#4-boot-and-verify).
+The blocker list below explains earlier failures, including fixes that are
+version-specific; it is not a set of policy rules to load wholesale.
+
 ## Result
 
 The earlier completed image used enforcing `targeted` policy. The refreshed encrypted,
