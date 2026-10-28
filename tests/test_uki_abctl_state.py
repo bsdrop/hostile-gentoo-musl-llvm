@@ -82,6 +82,15 @@ class UkiAbStateTests(unittest.TestCase):
         for function in (FUNCTION, PUBLISH_FUNCTION):
             self.assertEqual(self.check_entry(ENTRY, function).returncode, 0)
 
+    def test_file_wrapped_path_for_reviewed_esp_is_accepted(self):
+        wrapped = ENTRY.replace("/\\EFI\\Gentoo\\A.efi",
+                                "/File(\\EFI\\Gentoo\\A.efi)")
+        for function in (FUNCTION, PUBLISH_FUNCTION):
+            self.assertEqual(self.check_entry(wrapped, function).returncode, 0)
+            self.assertNotEqual(self.check_entry(wrapped + "junk", function).returncode, 0)
+            self.assertNotEqual(self.check_entry(wrapped.replace("0x800", "0x900"),
+                                                 function).returncode, 0)
+
     def test_duplicate_boot_id_is_rejected_even_if_one_path_is_correct(self):
         state = ENTRY + "\n" + ENTRY.replace("Gentoo A", "Duplicate Gentoo A")
         for function in (FUNCTION, PUBLISH_FUNCTION):

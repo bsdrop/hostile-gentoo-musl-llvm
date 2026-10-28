@@ -128,7 +128,7 @@ entry_matches() {
   [[ $(grep -oE 'HD\(' <<< "$line" | wc -l) -eq 1 ]] || {
     echo "Boot$id has an ambiguous device path" >&2; return 1
   }
-  grep -Eiq "HD\\(${esp_part_no},GPT,${esp_guid},(0x0*${esp_start_hex#0x}|0*${esp_start_lba}),(0x0*${esp_size_hex#0x}|0*${esp_size_lba})\\)/\\\\EFI\\\\Gentoo\\\\${slot}\\.efi$" <<< "$line"
+  grep -Eiq "HD\\(${esp_part_no},GPT,${esp_guid},(0x0*${esp_start_hex#0x}|0*${esp_start_lba}),(0x0*${esp_size_hex#0x}|0*${esp_size_lba})\\)/(\\\\EFI\\\\Gentoo\\\\${slot}\\.efi|File\\(\\\\EFI\\\\Gentoo\\\\${slot}\\.efi\\))$" <<< "$line"
 }
 entry_matches "$current" "$other" || {
   echo 'Current boot is not the pinned known slot on this ESP' >&2; exit 1
