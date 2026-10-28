@@ -43,7 +43,7 @@ without checking the current denial and ebuild.
 | --- | --- | --- |
 | Refreshed musl VM | Full-LTO `@world`, own-key signed UKI/LUKS2 boot and strict SELinux Enforcing ([run record](11-refresh-validation.md)) | A particular VM and Gentoo tree. |
 | Home isolation | `user_u` desktop login, private home DAC/labels and negative access check ([SELinux audit](04-selinux.md#current-home-boundary-audit)) | Single user; privileged Portage remains trusted. |
-| Physical-profile service B | Own-key UKI/LUKS boot, complete host audit and full new-key B VM live gate ([record](19-physical-service-presign-audit.md), [handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | No physical GPU/NIC boot; failed-candidate recovery remains untested. |
+| Physical-profile service B | Own-key UKI/LUKS boot, complete host audit, full new-key B VM live gate and rejection of a corrupted B UKI with A recovery ([record](19-physical-service-presign-audit.md), [handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | Validly signed boot failure and physical GPU/NIC boot remain untested. |
 | Physical-profile A | Guest-exported sealed recovery image, one-shot and promoted-default own-key A boots with full live gates ([handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | Same userspace content as B; application-state rollback and physical boot remain untested. |
 | Intel, AMD and NVIDIA hosts | Inventory and build choices ([port plan](13-physical-host-port.md)) | No real-host acceptance. |
 

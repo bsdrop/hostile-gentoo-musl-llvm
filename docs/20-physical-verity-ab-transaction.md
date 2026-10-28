@@ -1,11 +1,15 @@
 # Physical dm-verity A/B release contract
 
-This is the acceptance contract for moving the current
-[own-key physical service B VM](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
-from one signed root to a recoverable A/B release. It is **not an installed
-A/B implementation**. The current signed B service UKI, its initrd/state
-hooks, historical live gate and [B host signer gate](19-physical-service-presign-audit.md)
-are fixed to `@physical-service-B`. The ordinary mode of
+This is the acceptance contract for moving the
+[own-key physical service VM](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
+from a disposable A/B trial to an actual physical release. The
+[own-key VM handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)
+proved separate B and A live boots, A promotion, and recovery to A after
+firmware rejected a signature-corrupted B. It is **not a physical-host A/B
+installation** or a test of a validly signed kernel hang. The original B
+service UKI, initrd/state hooks, and
+[B host signer gate](19-physical-service-presign-audit.md) are fixed to
+`@physical-service-B`. The ordinary mode of
 [`uki-abctl.sh`](../scripts/uki-abctl.sh) requires `/` to be the unlocked
 `cryptroot` filesystem. Its explicit `--physical-verity-root ROOT_HASH`
 mode checks the live read-only dm-verity root, independently supplied root
@@ -15,19 +19,13 @@ mode for an already verified, host-signed inactive UKI staged on private
 tmpfs. Both helpers require the exact standard-GUID `SecureBoot` and
 `SetupMode` efivarfs values, require `AuditMode=0` when that variable exists,
 and reject a same-named variable under another GUID or malformed attributes.
-Both modes have synthetic negative tests;
-they still need real A/B VM runs and the separate complete live acceptance
-gate before promotion. An
-[unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
-has since passed the archive and manifest gates. A separate A host signer
-gate and unsigned export exist, while the B signer remains B-only and the
-live postboot checker now has a separately pinned A mode. A read-only A
-image/tree snapshot was exported from a B-booted VM clone, passed the
-host pre-sign gate, and a new-key A UKI passed independent postcopy checks.
-The [own-key A/B handoff record](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)
-now records B's new-key live gate, A's one-shot and promoted-default live
-gates, and the A fallback rotation. Failed-candidate recovery, keyslot
-retirement and physical hardware still need separate evidence.
+Both modes have synthetic negative tests. The separate full live acceptance
+gates passed in the disposable VM before A promotion. The
+[A bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
+and independently signed A and B UKIs have their own pinned manifests and
+postcopy checks. The trial's temporary unlock keyslot was retired after
+the VM run. A changed root generation, validly signed failure recovery,
+application-state rollback and physical hardware still need evidence.
 
 ## Release identities and custody
 
@@ -61,8 +59,8 @@ The original B UKI and image must remain available until A is proven.
 | Accept | From B, independently pin and verify the live firmware keys, BootCurrent entry, UKI, kernel config, LUKS chain, dm-verity mapping and root hash, strict SELinux, module signatures, encrypted mounts, audit, and service health. Recheck UEFI and mount identities at the end. |
 | Promote | Move B to first in BootOrder only after acceptance. Keep A and its image bootable, then reboot B as the default and exercise an explicit rollback to A. |
 
-For the initial recovery-bootstrap trial, B remains the known default and
-fallback while A is tested. After both signed UKIs, UEFI entries and the
+To reproduce the initial recovery-bootstrap trial, keep B as the known
+default and fallback while testing A. After both signed UKIs, UEFI entries and the
 full B live gate agree, mount the ESP read-only at `/boot` with private
 permissions. Invoke `uki-abctl.sh --physical-verity-root` with the pinned
 `e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c`
@@ -82,10 +80,11 @@ gates. The
 [`derive-physical-verity-initrd.py`](../scripts/derive-physical-verity-initrd.py)
 and [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
 now have an isolated A bootstrap mode with separate A state hooks; their
-reviewed B service mode remains pinned to B. An A/B implementation still
-needs a **booted** live A acceptance run and tests of both manifest
-identities. It must preserve the signed opener's refusal to mount
-the mutable Btrfs store as an unchecked root.
+reviewed B service mode remains pinned to B. The VM has now booted and
+checked both A and B manifest identities. A future physical release must
+repeat those live checks with its actual storage and firmware. It must
+preserve the signed opener's refusal to mount the mutable Btrfs store as
+an unchecked root.
 
 ## Failure and state boundary
 
