@@ -32,6 +32,13 @@ EXPECTED_FSTAB = (
     "/mnt/gentooshit-state/home /home none bind,noauto,nosuid,nodev,noexec 0 0",
     "tmpfs /tmp tmpfs noauto,nosuid,nodev,noexec,mode=1777 0 0",
 )
+ORIGINAL_A_MANIFEST_SHA256 = "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3"
+ORIGINAL_ROOT_HASH = "e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c"
+FORCEOFF_MANIFEST_SHA256 = {
+    "A": "8bebe206b93fa50d011fb718daf29afc887dcf580fd31463aa8850b866941d28",
+    "B": "586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240",
+}
+FORCEOFF_ROOT_HASH = "c34c00895e3bd0e0ed3434e3ecef14d726ace4c7b7a975b0bda853cdca62318a"
 
 
 class LiveError(Exception):
@@ -162,10 +169,12 @@ def validate(args: argparse.Namespace, manifest: dict) -> None:
             manifest["slot"] != slot or
             manifest["subvolume"] != f"@physical-service-{slot}"):
         raise LiveError("manifest is not the reviewed physical service slot")
-    if slot == "A" and (args.manifest_sha256 !=
-                        "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3" or
-                        manifest["root_hash"] !=
-                        "e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c"):
+    if getattr(args, "forceoff_service_trial", False):
+        if (args.manifest_sha256 != FORCEOFF_MANIFEST_SHA256[slot] or
+                manifest["root_hash"] != FORCEOFF_ROOT_HASH):
+            raise LiveError("force-off service differs from its independently reviewed manifest and root")
+    elif slot == "A" and (args.manifest_sha256 != ORIGINAL_A_MANIFEST_SHA256 or
+                          manifest["root_hash"] != ORIGINAL_ROOT_HASH):
         raise LiveError("A bootstrap differs from its independently reviewed manifest and root")
     if (args.luks_device.parent != Path("/dev/disk/by-id") or
             not args.luks_device.is_symlink()):
@@ -242,6 +251,15 @@ def check_verity_config(compressed: bytes, approved_sha256: str) -> str:
         if option not in resolved:
             raise LiveError(f"running kernel lacks physical verity facility: {option.decode().strip()}")
     return digest
+
+
+def check_service_marker(os_release: str, *, forceoff: bool) -> None:
+    value = "B-20261028" if forceoff else "B-20261027"
+    expected = f'GENTOOSHIT_PHYSICAL_SERVICE_TRIAL="{value}"'
+    markers = [line for line in os_release.splitlines()
+               if line.startswith("GENTOOSHIT_PHYSICAL_SERVICE_TRIAL=")]
+    if markers != [expected]:
+        raise LiveError("running verified root lacks the reviewed content marker")
 
 
 def verify(args: argparse.Namespace) -> dict[str, object]:
@@ -369,8 +387,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
     if any(fstab.count(line) != 1 for line in EXPECTED_FSTAB):
         raise LiveError("verified fstab differs from the physical state mount plan")
     os_release = regular_bytes(Path("/usr/lib/os-release"), 4096).decode("utf-8")
-    if os_release.count('GENTOOSHIT_PHYSICAL_SERVICE_TRIAL="B-20261027"') != 1:
-        raise LiveError("running verified root lacks the reviewed content marker")
+    check_service_marker(os_release, forceoff=getattr(args, "forceoff_service_trial", False))
     cert = Path(f"/usr/lib/modules/{args.release}/gentooshit-build.x509")
     if hashlib.sha256(regular_bytes(cert, 16384)).hexdigest() != args.build_cert_sha256:
         raise LiveError("installed module build certificate differs from independent pin")
@@ -400,6 +417,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--slot", choices=("A", "B"), default="B")
+    parser.add_argument("--forceoff-service-trial", action="store_true",
+                        help="pin the new force-off A/B manifests, root hash and service marker")
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--release", required=True)
     parser.add_argument("--luks-uuid", required=True)

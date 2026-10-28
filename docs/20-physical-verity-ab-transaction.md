@@ -90,6 +90,11 @@ checked both A and B manifest identities. A future physical release must
 repeat those live checks with its actual storage and firmware. It must
 preserve the signed opener's refusal to mount the mutable Btrfs store as
 an unchecked root.
+For the later force-off A/B candidate, pass `--forceoff-service-trial` to
+the same live gate. It then requires the new slot-specific manifest SHA-256,
+root hash and `B-20261028` content marker; the earlier A bootstrap pins
+remain available without that flag. The new candidate has not passed a live
+own-key A/B boot gate yet.
 
 ## Failure and state boundary
 

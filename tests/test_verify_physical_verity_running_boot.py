@@ -88,6 +88,50 @@ class LiveVerityTests(unittest.TestCase):
             with self.assertRaisesRegex(MODULE.LiveError, "independently reviewed"):
                 MODULE.validate(args, manifest)
 
+    def test_forceoff_live_profiles_bind_both_slots_and_new_root(self):
+        for slot in ("A", "B"):
+            manifest = {
+                "release": "7.3.0-gentoo-u20261028PAMD4HVZC-strict",
+                "slot": slot, "subvolume": f"@physical-service-{slot}",
+                "root_hash": MODULE.FORCEOFF_ROOT_HASH,
+                "luks_uuid": "2ac1c163-1179-4d20-ab6c-59f697217193",
+                "store_uuid": "89abecec-f409-415b-987e-005877a0ec41",
+                "root_uuid": "dab50f26-7014-4a96-8ae2-310b0552af8e",
+            }
+            args = SimpleNamespace(
+                slot=slot, forceoff_service_trial=True, release=manifest["release"],
+                luks_uuid=manifest["luks_uuid"], store_uuid=manifest["store_uuid"],
+                root_uuid=manifest["root_uuid"],
+                luks_device=Path("/dev/disk/by-id/reviewed-part2"),
+                esp_partuuid="0b07d76c-2d8a-43be-975e-0c10a77f8efa",
+                boot_id="000A", manifest_sha256=MODULE.FORCEOFF_MANIFEST_SHA256[slot],
+                cmdline_sha256="1" * 64, config_sha256="2" * 64,
+                build_cert_sha256="3" * 64, pk_sha256="4" * 64,
+                kek_sha256="5" * 64, db_sha256="6" * 64,
+                uki_sha256="7" * 64)
+            with self.subTest(slot=slot), patch.object(MODULE.os, "geteuid", return_value=0), \
+                    patch.object(MODULE.Path, "is_symlink", return_value=True):
+                MODULE.validate(args, manifest)
+                args.manifest_sha256 = MODULE.FORCEOFF_MANIFEST_SHA256[
+                    "B" if slot == "A" else "A"]
+                with self.assertRaisesRegex(MODULE.LiveError, "force-off service differs"):
+                    MODULE.validate(args, manifest)
+                args.manifest_sha256 = MODULE.FORCEOFF_MANIFEST_SHA256[slot]
+                manifest["root_hash"] = HASH
+                with self.assertRaisesRegex(MODULE.LiveError, "force-off service differs"):
+                    MODULE.validate(args, manifest)
+
+    def test_forceoff_live_content_marker_requires_one_exact_line(self):
+        old = 'NAME=Gentoo\nGENTOOSHIT_PHYSICAL_SERVICE_TRIAL="B-20261027"\n'
+        new = 'NAME=Gentoo\nGENTOOSHIT_PHYSICAL_SERVICE_TRIAL="B-20261028"\n'
+        MODULE.check_service_marker(old, forceoff=False)
+        MODULE.check_service_marker(new, forceoff=True)
+        for changed in (old, new + new.splitlines()[1] + "\n",
+                        new.replace('"B-20261028"', '"B-20261028"JUNK')):
+            with self.subTest(changed=changed), self.assertRaisesRegex(
+                    MODULE.LiveError, "reviewed content marker"):
+                MODULE.check_service_marker(changed, forceoff=True)
+
     def test_esp_gate_rejects_wrong_uki_digest_even_with_matching_boot_entry(self):
         args = SimpleNamespace(esp=Path("/run/reviewed-esp"),
                                esp_device=Path("/dev/disk/by-id/nvme-review-part1"),
