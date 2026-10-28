@@ -110,8 +110,11 @@ This is the archived map of VM experiments and their evidence. It records what w
   the unrelated server VM's PID against the builder VM. A distinct
   [i6300esb direct-boot VM](../artifacts/physical-watchdog-i6300esb-direct-vm-20261028.md)
   then passed a real post-userspace watchdog expiry, bounded QMP event
-  observation and same-root recovery under strict SELinux. It did not
-  test own-key A/B selection or a physical chipset.
+  observation and same-root recovery under strict SELinux. A separate
+  [fresh own-key UKI VM](../artifacts/physical-watchdog-i6300esb-ownkey-vm-20261028.md)
+  passed Secure Boot/LUKS boot and the same real watchdog expiry and
+  same-root recovery. Neither trial selected a verified A/B recovery
+  root or tested a physical chipset.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](07-exceptions.md).
