@@ -61,6 +61,10 @@ CONFIG_CRASH_DUMP=n
 CONFIG_KPROBES=n
 CONFIG_FTRACE=n
 CONFIG_DEBUG_FS=n
+# Keep normal signed-module unload for service maintenance, but remove the
+# force options that ignore module compatibility or active users.
+CONFIG_MODULE_FORCE_LOAD=n
+CONFIG_MODULE_FORCE_UNLOAD=n
 # nftables remains available without exposing the eBPF syscall or JIT.
 CONFIG_BPF_SYSCALL=n
 CONFIG_BPF_JIT=n

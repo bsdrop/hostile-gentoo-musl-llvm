@@ -388,6 +388,12 @@ for future VM networking. The resolved preview reduced `=m` symbols from
 30 to the 12 reviewed NIC/GPU Kconfig symbols in the
 [allowlist](../config/hardware/physical-amd-r8169-modules.allow). This
 reduction is specific to the inventoried machine and its current workloads.
+The generic hardened fragment now also requests
+`CONFIG_MODULE_FORCE_LOAD=n` and `CONFIG_MODULE_FORCE_UNLOAD=n` for the next
+kernel build; normal signed-module unloading remains available. The current
+PAMD4HVZ export still resolves `CONFIG_MODULE_FORCE_UNLOAD=y`, so this change
+has **not** passed a rebuilt-kernel or boot gate and must not be credited to
+the current A/B trial. Check the next resolved `.config` before signing it.
 The optional
 [`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
 requests the 70 other Ethernet vendor menus found enabled in the PAMD2

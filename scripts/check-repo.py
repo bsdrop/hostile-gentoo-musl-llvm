@@ -266,6 +266,7 @@ def main() -> int:
                    "CONFIG_KEXEC=n", "CONFIG_BPF_SYSCALL=n", "CONFIG_BPF_JIT=n",
                    "CONFIG_USERFAULTFD=n",
                    "CONFIG_KPROBES=n", "CONFIG_FTRACE=n",
+                   "CONFIG_MODULE_FORCE_LOAD=n", "CONFIG_MODULE_FORCE_UNLOAD=n",
                    "CONFIG_DEBUG_FS=n", "CONFIG_KALLSYMS_ALL=n",
                    "CONFIG_USB_MON=n", "CONFIG_DEBUG_DEVRES=n",
                    "CONFIG_DEBUG_MISC=n", "CONFIG_DEBUG_STACK_USAGE=n"):
