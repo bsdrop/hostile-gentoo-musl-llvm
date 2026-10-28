@@ -96,3 +96,78 @@ source, sign a matching B UKI,
 boot it with the encrypted state and its live checker, and establish and boot
 a known-good A before any B promotion or rollback claim. Real Intel, AMD,
 NVIDIA and motherboard tests remain open.
+
+## New-generation pre-sign audit preparation
+
+A later strict-Enforcing guest compared the previous physical B image with
+this B candidate on separate read-only ext4 devices. The preserved-label
+mounts correctly denied a direct content read of `shadow_t`; the same
+devices were remounted `ro,noload,nosuid,nodev,noexec` with temporary
+`context=system_u:object_r:mnt_t` for the **complete** content comparison.
+`diff -qr --no-dereference` exited 1 with no diagnostic and exactly two
+lines: only the new kernel release tree was added, and `usr/lib/os-release`
+changed. Its output SHA-256 was
+`8fbb7d2465fe578f037291808dc3618d6467f1880e3f748a1f61dab4660a568f`.
+On preserved-label mounts, `rsync -aHAXn --delete --numeric-ids` exited 0
+without diagnostics. Its 50 lines were exactly the 47 new module archive
+entries plus the changed `usr/lib/`, `usr/lib/modules/` and `os-release`
+timestamps; output SHA-256 was
+`e3345d77f95ac4e20e3d3364c6f521f70f4a9983d0a80049287a402ce2d9064c`.
+The complete common-entry walk accepted **742,199 entries**, including
+owners, modes, ACL/SELinux xattrs, symlinks and hardlink topology. The
+guest's audit was enabled with zero lost records, and the VM shut down
+after unmounting both views. These guest checks do not replace the separate
+host pre-sign gate.
+
+An owner-only `0700`, `ro=true` Btrfs audit bundle on the external encrypted
+drive now holds exact `0400` files `old.ext4`, `old.hash`, `new.ext4`,
+`new.hash`, `modules.tar`. The image/tree files reflink the separately sealed
+sources; the bundle's exclusive usage was 28.64 MiB. The 30,033,920-byte
+module archive has SHA-256
+`fe58a32be0576ac5b16522f80a446f2069e4b7e35cfe428b407efffe19e0c307`
+and exactly 47 root-owned entries, including 13 `.ko` files and one public
+certificate. `tar --compare` passed against the sealed candidate. The
+fs-verity measurements are `49665d587b5829f7c0200e9853e1def8ff91cc5c41932d7d285288e250f3c98a`
+for `old.hash`, `7e7d413687b5182d9a7729702a1620dafc984aba2f7f18e142017cf36abbce32`
+for `new.hash`, and
+`db7c46b757ae8db9b4068a764abef6f87ced998842287e21e17f7fd63ef885ae`
+for `modules.tar`.
+
+The fixed [new host pre-sign gate](../scripts/audit-physical-forceoff-b-host-presign.py)
+checks these pins, both complete 32 GiB data/tree pairs before FUSE review,
+the full file and metadata delta, and both verity pairs again afterward.
+Its first live run failed closed with EIO; **no success report or signed B UKI
+is claimed**.
+The [physical UKI signer](../scripts/build-exported-uki.sh) now requires
+that gate for the new `--physical-forceoff-b-trial` profile and rejects the
+old B manifest pin.
+
+### fs-verity read failure and replacement inputs
+
+The first sealed host bundle's `new.hash` returned EIO during the host gate.
+The original external candidate's fs-verity-enabled `root.hash` later did
+the same. Both files' fs-verity-free reflink copies read completely and had
+the pinned SHA-256 `e66c84ce...ff1bc`; Btrfs device error counters remained
+zero. This points to the fs-verity read path, but does **not** establish the
+kernel root cause. The first bundle and candidate are retained as failed
+evidence and must not be used for signing or boot preparation.
+
+A fresh candidate Btrfs snapshot replaced only `root.hash` with an
+independent **bytewise copy** of the matching tree. Its 32 GiB ext4 image
+still shares the previously verified extents. The replacement hash file was
+fs-verity enabled, matched the same fs-verity measurement
+`7e7d413687b5182d9a7729702a1620dafc984aba2f7f18e142017cf36abbce32`,
+and passed repeated full reads after cache-drop hints. The new candidate is
+`physical-forceoff-b-candidate-v2-20261028`, `ro=true`, with the unchanged
+data/tree digests and root hash above.
+
+The second sealed host bundle,
+`physical-forceoff-b-audit-sealed-v2-20261028`, reflinks only the two large
+ext4 images. Both 258 MiB hash trees and the 30 MiB module tar were copied
+bytewise before fs-verity was enabled. All three passed two full cold-read
+rounds with their original content digests and fs-verity measurements; the
+bundle is `ro=true` with five owner-only `0400` files. A second full host
+pre-sign run is now active against this replacement bundle. Its result is
+pending. The encrypted B service store contains its own separately copied
+hash file, without fs-verity; its prior full read-only LUKS/Btrfs candidate
+gate passed, but live B boot remains untested.
