@@ -99,6 +99,10 @@ live gates in the disposable own-key VM. The
 [run record](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)
 also documents A promotion, damaged B rejection, final stopped-media
 inspection and recovery-key rotation.
+The [separate reset trial](../artifacts/physical-forceoff-ab-hang-reset-vm-20261028.md)
+paused a validly signed and previously healthy one-shot B in QEMU, issued
+one external reset, and rechecked the recovered A with its full live gate.
+It did not exercise a guest health detector or physical watchdog.
 
 ## Failure and state boundary
 

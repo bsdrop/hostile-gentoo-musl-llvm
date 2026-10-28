@@ -98,7 +98,10 @@ This is the archived map of VM experiments and their evidence. It records what w
   repeated the full host audits with a clean kernel and distinct test keys.
   Its [A/B VM trial](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)
   passed B default, A one-shot/default and signature-rejected B to A
-  recovery live gates. Physical-host boot remains unverified.
+  recovery live gates. A [later VM reset trial](../artifacts/physical-forceoff-ab-hang-reset-vm-20261028.md)
+  paused a signed, healthy one-shot B and used one external reset to return
+  to fully verified A. Guest-side hang detection and physical-host boot
+  remain unverified.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](07-exceptions.md).

@@ -45,7 +45,7 @@ without checking the current denial and ebuild.
 | Home isolation | `user_u` desktop login, private home DAC/labels and negative access check ([SELinux audit](04-selinux.md#current-home-boundary-audit)) | Single user; privileged Portage remains trusted. |
 | Physical-profile service B | Own-key UKI/LUKS boot, complete host audit, full new-key B VM live gate and rejection of a corrupted B UKI with A recovery ([record](19-physical-service-presign-audit.md), [handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | Validly signed boot failure and physical GPU/NIC boot remain untested. |
 | Physical-profile A | Guest-exported sealed recovery image, one-shot and promoted-default own-key A boots with full live gates ([handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)) | Same userspace content as B; application-state rollback and physical boot remain untested. |
-| Force-off physical kernel | Clean Gentoo 7.3 build, separate A/B host audits and own-key UKIs; B default, A one-shot/default and signature-rejected B to A recovery passed full live gates ([build](../artifacts/physical-forceoff-ownkey-uki-boot-20261028.md), [candidate](../artifacts/physical-forceoff-b-candidate-store-20261028.md), [A/B VM](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)) | Validly signed hang recovery, application-state rollback and physical hardware remain untested. |
+| Force-off physical kernel | Clean Gentoo 7.3 build, separate A/B host audits and own-key UKIs; B default, A one-shot/default and signature-rejected B to A recovery passed full live gates ([build](../artifacts/physical-forceoff-ownkey-uki-boot-20261028.md), [candidate](../artifacts/physical-forceoff-b-candidate-store-20261028.md), [A/B VM](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)). A signed, healthy one-shot B also returned to A after a single external reset of a host-paused VM ([reset trial](../artifacts/physical-forceoff-ab-hang-reset-vm-20261028.md)). | Intrinsic kernel hang detection, hardware watchdog, application-state rollback and physical hardware remain untested. |
 | Intel, AMD and NVIDIA hosts | Inventory and build choices ([port plan](13-physical-host-port.md)) | No real-host acceptance. |
 
 The Secure Boot keys in the experiments are disposable. Secure Boot and
@@ -59,8 +59,12 @@ lists the additional gates.
 `qemu-run/` is ignored runtime state and contains most of the disk images.
 On Btrfs, `du` counts reflinked extents for each path; use `df -h /home` for
 remaining space and `btrfs filesystem du -s qemu-run/<trial>` to estimate a
-trial's **exclusive** space before cleanup. Check that an old VM is stopped,
-inspect its backing chain with `qemu-img info --backing-chain`, and verify an
+trial's **exclusive** space before cleanup. `Set shared` also counts extents
+referenced by the selected files, but other clones may still reference them;
+neither `du` nor the sum of these columns predicts the exact `df` gain
+([Btrfs `du` definition](https://btrfs.readthedocs.io/en/stable/btrfs-filesystem.html)).
+Check that an old VM is stopped, inspect its backing chain with
+`qemu-img info --backing-chain`, and verify an
 off-device copy before removing its local disk. Keep active audit bundles,
 signed release baselines and recovery snapshots until their trial is closed.
 
