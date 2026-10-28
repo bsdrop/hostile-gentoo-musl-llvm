@@ -4,6 +4,8 @@ This continues the [hardware inventory and build choices](13-physical-host-port.
 
 ## Boot trust and recovery on real firmware
 
+### Own-key firmware enrollment and live state
+
 `scripts/enroll-secureboot-vars.sh` modifies an **OVMF file**, not motherboard UEFI variables.
 A physical machine needs a reviewed enrollment flow for its specific firmware: back up existing
 variables, understand Windows/option-ROM/firmware-update trust requirements, enroll its own PK,
@@ -63,6 +65,8 @@ or defeat a privileged attacker who already controls that root. The
 [NVMe/own-key VM trial](../artifacts/physical-running-boot-gate-20261027.md)
 passed the live gate and rejected a different root UUID; physical hardware
 still needs its own run.
+### Physical UKI signing and postcopy checks
+
 The VM's `build-exported-uki.sh` used to require Virtio block and RNG drivers, so it could
 not sign a deliberately host-only kernel through its reviewed export path. The helper now
 has an explicit **physical profile**. First produce a private export containing `kernel`,
@@ -161,6 +165,8 @@ has a different command-line policy. A
 [PAMD4 trial](../artifacts/signed-uki-postcopy-gate-20261027.md) exercised
 the verifier on an existing signed VM image.
 Before setting BootNext for a physical root slot, the read-only
+### Offline release-pair binding
+
 [`verify-release-pair.py`](../scripts/verify-release-pair.py) can run the signed UKI
 gate and bind its release to the **target root tree's** fstab, strict SELinux
 configuration, kernel and config copies, OS identity, and entire installed module
@@ -225,6 +231,8 @@ not a bootable full OS; a physical target still needs the same check. With
 enforcing SELinux, use a mountpoint whose ancestors and module tree are
 searchable by `modprobe`'s domain; a private 0700 `/run` ancestor made the
 loader-index check fail even when the release content was valid.
+### ESP inventory and UEFI entries
+
 After copying both reviewed UKIs to the **real target ESP**, remount that ESP
 read-only with restrictive FAT file masks and check that its mounted partition,
 GPT EFI System Partition type, UEFI A/B entries and file hashes all agree.

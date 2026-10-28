@@ -48,6 +48,8 @@ portable rescue environment even after a host-specific rebuild.
 
 ## Kernel and userspace choices
 
+### Base configuration and device gates
+
 The candidate fragments in `config/hardware/` are additions to, or overrides of, the VM's base,
 hardened, crypto, and enforcing fragments. `storage-uefi.fragment` enables NVMe, AHCI/SCSI,
 USB storage and keyboard input, plus simple DRM for a visible unlock prompt. The GPU fragments
@@ -290,6 +292,8 @@ read-only current-A snapshot was retained for further recovery tests. This
 reduces live-root write races, while application data on separate mounts
 still requires coordinated quiescence and an independent backup.
 
+### Inventoried AMD/Realtek profile and firmware
+
 The current host reports AMD GPU PCI `1002:7590`, NVMe, USB xHCI and Realtek
 NIC PCI `10ec:8168` driven by `r8169`; its corresponding
 [`network-realtek-r8169.fragment`](../config/hardware/network-realtek-r8169.fragment)
@@ -400,6 +404,8 @@ IOMMU on the inventoried AMD host. The revised vendor fragment turns off
 turns off Intel IOMMU while retaining AMD IOMMU. Merge both only for this
 AMD/R8169 machine, resolve Kconfig, and require those disabled symbols as
 shown above. An Intel host needs its own controller and IOMMU selection.
+### Signed module inventory and VM kernel candidates
+
 The subsequent VM-bootable PAMD2 candidate uses the revised common
 hardening fragment to compile out kexec, tracing/debugfs, the eBPF
 syscall/JIT, USB monitoring and selected debug bookkeeping while retaining
@@ -462,6 +468,8 @@ own Secure Boot keys and LUKS2, promoted B, then rolled back and booted
 the old A release. Both slots passed the secure guest checks. Matching
 physical AMD GPU, Realtek NIC, firmware and input devices remain untested.
 
+### Host virtualization and firewall roles
+
 The VM boot candidate still retains built-in virtio disk, network and RNG
 to exercise the kernel under QEMU. For a bare-metal-only final config,
 merge [`physical-no-guest-virtio.fragment`](../config/hardware/physical-no-guest-virtio.fragment)
@@ -503,6 +511,8 @@ has not been installed on the real host. Real IPv4/IPv6 forwarding/NAT and
 management-access tests with libvirt are still required. A kernel
 config that passes `--host-kvm amd --require-nft-nat` proves only that the
 needed kernel facilities are available.
+
+### GPU vendor choices and external modules
 
 | Hardware path | Kernel/Mesa candidate | libc and status |
 | --- | --- | --- |
