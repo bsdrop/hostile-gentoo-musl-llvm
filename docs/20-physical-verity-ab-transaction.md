@@ -13,8 +13,9 @@ service is therefore invalid. An [unsigned A initrd bootstrap](../artifacts/phys
 has since passed the archive and manifest gates. A separate A host signer
 gate and unsigned export exist, while the B signer remains B-only and the
 live postboot checker now has a separately pinned A mode. A read-only A
-image/tree snapshot has been staged and exported from a B-booted VM clone,
-but no A UKI or A boot has exercised it; A is not yet a bootable slot.
+image/tree snapshot was exported from a B-booted VM clone, passed the
+host pre-sign gate, and a new-key A UKI passed independent postcopy checks.
+That UKI has not been installed or booted; A is not yet a known-good slot.
 
 ## Release identities and custody
 

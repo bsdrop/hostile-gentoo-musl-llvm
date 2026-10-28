@@ -50,10 +50,9 @@ before inspecting an export or reaching the signing key.
 
 The A manifest and initrd are private, unsigned inputs under ignored
 `qemu-run/`. The A subvolume has since been staged and exported from a
-disposable VM clone, but no A UKI was signed and no A boot or fallback was
-claimed. The exported bytes have since passed the A host pre-sign gate;
-own-key UKI signing, live A verification and an actual A reboot remain
-before A can be used as a known-good recovery slot.
+disposable VM clone, and a new-key A UKI was signed and independently
+verified. No A boot or fallback was claimed. Live A verification and an
+actual A reboot remain before A can be used as a known-good recovery slot.
 
 A stopped copy of the physical B service VM's `root.raw`, `esp.raw` and
 own-key `OVMF_VARS.fd` was reflinked to a separate private encrypted Btrfs
@@ -73,7 +72,8 @@ operator-owned mode `0600`. The bzImage's embedded config matched the
 exported config, SHA-256
 `39551a324c2bf677068230d0ff497045d3bb2e173f492bb8a3de83830c3e1ae1`.
 The physical NVMe/AMD/Realtek file-backed dm-verity Kconfig gate passed.
-This validates staged inputs, not an A signature or successful A boot.
+This input gate alone did not prove an A signature or successful A boot;
+the later signature check is recorded below.
 
 The A signer gate is now fixed to this manifest and the audited B data/tree
 digests. It requires an encrypted, private read-only Btrfs bundle with only
@@ -88,8 +88,8 @@ a missing B bundle. Both probes used public certificates only, with no
 signing key. The postcopy UKI verifier has an A profile that requires the
 same fixed A manifest pin. The live physical-service checker also accepts
 A only with that manifest/root pin and an A.efi BootCurrent path; its A
-mode has synthetic entry and pin tests but no boot result. No signed A UKI
-exists yet to run through either full checker.
+mode has synthetic entry and pin tests but no boot result. The independent
+postcopy result for the signed A UKI is recorded below.
 
 The sealed **gate-code fixture** passed the final `python3 -I` A host
 auditor. It matched data SHA-256
@@ -199,3 +199,19 @@ serve as a known-good boot under the new varstore.
 The candidate's public input pins were also saved in an owner-only host
 JSON file outside the guest root and ESP, SHA-256
 `d18a44f64c46b8ab9c2b9b0f8294c213d5300dcc708ac466938c3624d8fe3f9d`.
+
+The A signer **repeated the full sealed-host A audit before signing** and
+created a mode-`0600` UKI with SHA-256
+`537997766e41ca899f44c4d5e281b4ff7cd1d6a52555083a2701d13650bb81c6`.
+Its `.linux` hash was the pinned physical kernel
+`a42ab05869863bca3ba34eae0a0c5079ec59cb53dc36299acdab622097c10608`;
+its `.initrd` hash was the A bootstrap
+`8c1581d0dafe94fa8f0e65a2533fb129390b531fb8b92f6a68b1b1a8d48aae3f`.
+The separate [`verify-signed-uki.py`](../scripts/verify-signed-uki.py)
+postcopy gate then accepted the new db PE signature, every UKI section,
+the fixed A manifest and root hash using the public db certificate and
+independent host pins. Its JSON report SHA-256 was
+`130f0836e4996f671c65a57ae0ace66d17c9d62ca574c8f340a67fea30fa1b05`;
+its error log was empty. This UKI is still only a private host output: it
+has not been placed on an ESP or booted, and the same new-key B UKI is not
+yet signed.
