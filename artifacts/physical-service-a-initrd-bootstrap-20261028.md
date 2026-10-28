@@ -51,9 +51,9 @@ before inspecting an export or reaching the signing key.
 The A manifest and initrd are private, unsigned inputs under ignored
 `qemu-run/`. The A subvolume has since been staged and exported from a
 disposable VM clone, but no A UKI was signed and no A boot or fallback was
-claimed. The exported bytes still need the A host pre-sign gate, own-key
-UKI signing, live A verification and an actual A reboot before A can be
-used as a known-good recovery slot.
+claimed. The exported bytes have since passed the A host pre-sign gate;
+own-key UKI signing, live A verification and an actual A reboot remain
+before A can be used as a known-good recovery slot.
 
 A stopped copy of the physical B service VM's `root.raw`, `esp.raw` and
 own-key `OVMF_VARS.fd` was reflinked to a separate private encrypted Btrfs
@@ -103,8 +103,8 @@ remeasured the tree and confirmed both input subvolumes remained `ro=true`.
 Its private JSON report SHA-256 is
 `3ca585bd71bd8fd3e4b249b77ad1e8af2aa0b65f8180b0ecdab1889419ae88a3`;
 the error log is empty. These inputs were copied from the reviewed B host
-bundle, not exported from the A slot in the VM. The same
-gate must run on that later export before signing an A UKI.
+bundle, not exported from the A slot in the VM. That fixture alone did
+not authorize signing; the actual VM export was audited separately below.
 
 A separate negative control copied the same two files through a writable
 Btrfs snapshot, changed **one byte at offset 4 MiB** in only its ext4 data
@@ -152,8 +152,24 @@ other visible mount alias. The copied tree SHA-256 matched the value above;
 the complete exported A image SHA-256 was
 `e28118aabd66bbc5a45e8e2d398bb35f3dba867e9a3cf0d158c3daf668621104`,
 identical to the reviewed B bytes. The transport disk is not a trust anchor:
-the exported files still need sealing on encrypted host Btrfs and the full
-A pre-sign gate before an A UKI can be signed.
+the host copied its files to encrypted Btrfs for separate sealing and audit.
+
+The host staged exactly those two exported files in a private `0700`
+encrypted-Btrfs subvolume, enabled fs-verity on the tree, set both files to
+mode `0400`, and created a `ro=true` snapshot. The tree's fs-verity
+measurement was
+`49665d587b5829f7c0200e9853e1def8ff91cc5c41932d7d285288e250f3c98a`.
+The export ext4 mount was read-only at both the VFS and superblock layers,
+with no other mount alias; the transport loop was unmounted and detached
+before the sealed-bundle audit. The auditor then made **two complete 32 GiB
+data SHA-256 and dm-verity passes** over the actual A export, remeasured
+fs-verity and rechecked the subvolume's read-only property. It exited 0,
+with an empty error log and report SHA-256
+`3ca585bd71bd8fd3e4b249b77ad1e8af2aa0b65f8180b0ecdab1889419ae88a3`.
+The report matches the earlier B-byte fixture exactly because both bundles
+contain the same reviewed image and tree bytes under the same A manifest.
+This proves the exported A candidate's bytes before signing, not that an
+A UKI has booted or that state rollback works.
 
 ## Separate own-key A/B signing trial prepared
 
@@ -180,3 +196,6 @@ booted. Before a new-key A/B trial, **both** B and A UKIs must be signed
 under this same db key after their separate host pre-sign gates. The old B
 UKI in the copied ESP is signed by the earlier disposable key and cannot
 serve as a known-good boot under the new varstore.
+The candidate's public input pins were also saved in an owner-only host
+JSON file outside the guest root and ESP, SHA-256
+`d18a44f64c46b8ab9c2b9b0f8294c213d5300dcc708ac466938c3624d8fe3f9d`.
