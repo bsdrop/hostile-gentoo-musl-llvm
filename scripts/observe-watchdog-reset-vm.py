@@ -20,6 +20,7 @@ from pathlib import Path
 
 
 MAX_LINE = 1024 * 1024
+MAX_DUPLICATE_RESET_US = 250_000
 VM_NAME = re.compile(r"[A-Za-z0-9_.-]+\Z")
 BLOCK_NAME = re.compile(r"[A-Za-z0-9_.-]+\Z")
 
@@ -131,6 +132,20 @@ class Sequence:
     def __init__(self) -> None:
         self.stage = "waiting"
         self.events: list[dict] = []
+        self.first_reset_us: int | None = None
+        self.first_reset_data: dict | None = None
+        self.reset_notifications = 0
+
+    @staticmethod
+    def timestamp_us(message: dict) -> int | None:
+        value = message.get("timestamp")
+        if not isinstance(value, dict):
+            return None
+        seconds, micros = value.get("seconds"), value.get("microseconds")
+        if (type(seconds) is not int or type(micros) is not int or
+                seconds < 0 or not 0 <= micros < 1_000_000):
+            return None
+        return seconds * 1_000_000 + micros
 
     def feed(self, message: dict) -> None:
         event = message.get("event")
@@ -145,12 +160,29 @@ class Sequence:
                 recorded["timestamp"] = message["timestamp"]
             self.events.append(recorded)
         elif event == "RESET":
-            if self.stage != "watchdog":
+            if self.stage == "watchdog":
+                self.stage = "reset"
+                self.first_reset_us = self.timestamp_us(message)
+                self.first_reset_data = message.get("data")
+                self.reset_notifications = 1
+                duplicate = False
+            elif self.stage == "reset":
+                current_us = self.timestamp_us(message)
+                if (self.reset_notifications != 1 or self.first_reset_us is None or
+                        current_us is None or
+                        not isinstance(self.first_reset_data, dict) or
+                        not 0 <= current_us - self.first_reset_us <= MAX_DUPLICATE_RESET_US or
+                        message.get("data") != self.first_reset_data):
+                    raise TrialError("unreviewed second RESET or reset loop")
+                self.reset_notifications = 2
+                duplicate = True
+            else:
                 raise TrialError("RESET lacks one preceding watchdog expiry")
-            self.stage = "reset"
             recorded = {"event": "RESET"}
             if "timestamp" in message:
                 recorded["timestamp"] = message["timestamp"]
+            if duplicate:
+                recorded["duplicate_notification"] = True
             self.events.append(recorded)
         elif event in ("SHUTDOWN", "STOP", "GUEST_PANICKED"):
             raise TrialError(f"VM {event} occurred during watchdog observation")
@@ -198,7 +230,10 @@ def main() -> int:
         finally:
             qmp.close()
         print(json.dumps({"vm": args.vm_name, "qemu_pid": args.qemu_pid,
-                          "events": events, "reset_count": 1}, sort_keys=True))
+                          "events": events, "watchdog_expiries": 1,
+                          "reset_notifications": sum(event["event"] == "RESET"
+                                                     for event in events),
+                          "reset_episodes": 1}, sort_keys=True))
         return 0
     except (OSError, ValueError, TrialError, TimeoutError) as error:
         print(f"FAIL: {error}", file=sys.stderr)

@@ -129,13 +129,19 @@ considered watchdog driver. It is a prerequisite, **not** proof of an
 armed device: Linux watchdogs normally start when userspace opens
 `/dev/watchdog`, and `NOWAYOUT` keeps one from being disabled on close
 ([kernel watchdog API](https://docs.kernel.org/watchdog/watchdog-api.html)).
+The [separate QEMU direct-boot trial](../artifacts/physical-watchdog-i6300esb-direct-vm-20261028.md)
+now proves a post-userspace virtual-watchdog expiry and recovery of the
+same LUKS root. It bypassed UEFI/UKI and did not select an A/B fallback.
 Measure the target's real watchdog identity and timeout, test one expiry
 with A first in BootOrder, and prove A's full live gate after the reset.
 For a disposable QEMU trial, the read-only
 [`observe-watchdog-reset-vm.py`](../scripts/observe-watchdog-reset-vm.py)
 binds QMP to an exact PID, VM name and disk paths, then requires QEMU's
-`WATCHDOG(reset)` followed by `RESET` with no second reset during the
-observation window ([QEMU event definition](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)).
+`WATCHDOG(reset)` followed by `RESET` ([QEMU event definition](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)).
+It records up to one identical duplicate `RESET` notification within
+250 ms of the first, and rejects later or third resets during the
+observation window; the guest log must separately establish the actual
+boot count.
 It issues no reset command itself. Start it before
 arming the guest watchdog; authenticate the B and recovered A boots with
 separate live gates. The event sequence is not by itself a guest health

@@ -231,6 +231,10 @@ the actual watchdog device, arming time, clean shutdown and one-reset A/B
 recovery still need live tests. The
 [A/B contract](20-physical-verity-ab-transaction.md#failure-and-state-boundary)
 explains the early-boot gap.
+A [separate QEMU candidate](../artifacts/physical-watchdog-i6300esb-direct-vm-20261028.md)
+now resolves and boots with the i6300esb driver, and one virtual-watchdog
+expiry recovered its direct-boot LUKS root. That does not substitute for
+an own-key A/B or physical-chipset trial.
 
 ### Optional Btrfs root and reflinks
 

@@ -41,10 +41,47 @@ class WatchdogEventTest(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.TrialError, "unexpected watchdog action"):
             MODULE.observe(FakeQMP(
                 {"event": "WATCHDOG", "data": {"action": "pause"}}), 20, 5)
-        with self.assertRaisesRegex(MODULE.TrialError, "lacks one preceding"):
+        with self.assertRaisesRegex(MODULE.TrialError, "unreviewed second RESET"):
             MODULE.observe(FakeQMP(
                 {"event": "WATCHDOG", "data": {"action": "reset"}},
                 {"event": "RESET"}, {"event": "RESET"}), 20, 5)
+
+    def test_qemu_duplicate_reset_notification_is_one_episode(self):
+        data = {"guest": True, "reason": "guest-reset"}
+        events = MODULE.observe(FakeQMP(
+            {"event": "WATCHDOG", "data": {"action": "reset"}},
+            {"event": "RESET", "data": data,
+             "timestamp": {"seconds": 1793214546, "microseconds": 299029}},
+            {"event": "RESET", "data": data,
+             "timestamp": {"seconds": 1793214546, "microseconds": 394101}},
+        ), 20, 5)
+        self.assertEqual([event["event"] for event in events],
+                         ["WATCHDOG", "RESET", "RESET"])
+        self.assertTrue(events[-1]["duplicate_notification"])
+
+    def test_late_or_changed_duplicate_reset_is_rejected(self):
+        first = {"event": "RESET", "data": {"guest": True, "reason": "guest-reset"},
+                 "timestamp": {"seconds": 10, "microseconds": 100000}}
+        for second in (
+            {"event": "RESET", "data": first["data"],
+             "timestamp": {"seconds": 10, "microseconds": 500001}},
+            {"event": "RESET", "data": {"guest": False, "reason": "host-reset"},
+             "timestamp": {"seconds": 10, "microseconds": 150000}},
+        ):
+            with self.subTest(second=second), self.assertRaisesRegex(
+                    MODULE.TrialError, "unreviewed second RESET"):
+                MODULE.observe(FakeQMP(
+                    {"event": "WATCHDOG", "data": {"action": "reset"}},
+                    first, second), 20, 5)
+        with self.assertRaisesRegex(MODULE.TrialError, "unreviewed second RESET"):
+            MODULE.observe(FakeQMP(
+                {"event": "WATCHDOG", "data": {"action": "reset"}},
+                first,
+                {"event": "RESET", "data": first["data"],
+                 "timestamp": {"seconds": 10, "microseconds": 150000}},
+                {"event": "RESET", "data": first["data"],
+                 "timestamp": {"seconds": 10, "microseconds": 200000}},
+            ), 20, 5)
 
     def test_guest_shutdown_and_missing_expiry_are_rejected(self):
         with self.assertRaisesRegex(MODULE.TrialError, "SHUTDOWN"):

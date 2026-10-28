@@ -106,10 +106,12 @@ This is the archived map of VM experiments and their evidence. It records what w
   `a5fb3fcc6cb7b010d3040f7e1d775410d2dd450a0113127343083b415027b2a6`)
   rejected it for `WATCHDOG_CORE=n`, `WATCHDOG_NOWAYOUT=n`, the selected
   `SP5100_TCO=n`, and `PANIC_TIMEOUT=0`. No watchdog-capable kernel has
-  been booted yet. The read-only QMP watchdog observer rejected the unrelated
-  server VM's PID against the running builder VM and timed out without a
-  watchdog event on that builder; this is a preflight/negative test, not an
-  automatic reset result.
+  been signed as a force-off A/B UKI. The read-only QMP observer rejected
+  the unrelated server VM's PID against the builder VM. A distinct
+  [i6300esb direct-boot VM](../artifacts/physical-watchdog-i6300esb-direct-vm-20261028.md)
+  then passed a real post-userspace watchdog expiry, bounded QMP event
+  observation and same-root recovery under strict SELinux. It did not
+  test own-key A/B selection or a physical chipset.
 
 Every deviation from the target configuration is recorded with its cause in
 [docs/07-exceptions.md](07-exceptions.md).
