@@ -67,7 +67,13 @@ passed the exact old-VM own-key PK/KEK/db gate. At stop the clone qcow2 had
 6.42 GiB exclusive and 21.03 GiB shared extents; `/home` had 72 GiB free.
 The unrelated server VM continued running.
 
-The new `bzImage` still needs a matching physical verified-root initrd and
-root/module release, independent UKI signing under a reviewed **new trial**
-db, A/B publication, a live boot and a validly signed failure recovery
-exercise. Intel/NVIDIA and actual motherboard/GPU boots remain unverified.
+At this build's completion, the new `bzImage` still needed a matching
+physical verified-root initrd and root/module release, independent UKI
+signing under a reviewed **new trial** db, A/B publication, a live boot and
+a validly signed failure recovery exercise. Intel/NVIDIA and actual
+motherboard/GPU boots remain unverified.
+
+A later [direct NVMe/LUKS VM trial](physical-force-module-off-nvme-boot-20261028.md)
+built a matching-release **normal ext4** initrd and booted this kernel with
+live module-signature checks. It did not create a physical verified-root
+A/B initrd or signed UKI.

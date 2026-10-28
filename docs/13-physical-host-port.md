@@ -404,8 +404,14 @@ now resolves both forced operations to `n`, compiles a distinct physical-only
 module, PCI-alias and firmware gates. A later
 [clean-source build](../artifacts/physical-force-module-off-clean-build-20261028.md)
 passed the same gates with a separate release and new module certificate.
-Neither kernel has booted. A matching signed A/B release and live boot remain
-separate acceptance steps.
+That clean kernel later passed a
+[direct NVMe/LUKS VM boot](../artifacts/physical-force-module-off-nvme-boot-20261028.md)
+with SELinux Enforcing, live signed-module load/unload and rejection of a
+signature-corrupted module. This direct boot bypassed UEFI Secure Boot.
+A matching signed A/B release and physical boot remain separate acceptance
+steps. The trial also exposed a module-file mode issue under `umask 077`:
+normalize only public installed modules and indexes to `0644` and their
+directories to `0755`, then verify signatures and modes before release.
 The optional
 [`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
 requests the 70 other Ethernet vendor menus found enabled in the PAMD2
