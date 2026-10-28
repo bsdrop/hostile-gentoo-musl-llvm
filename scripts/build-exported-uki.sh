@@ -10,7 +10,7 @@ usage() {
   echo '       Physical service A bootstrap: --physical-a-audit-bundle DIR --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH] [--watchdog-driver amd-sp5100|intel-itco|qemu-i6300esb]" >&2
   echo '       Physical verity probe: add --physical-verity-probe --verity-manifest FILE --verity-manifest-sha256 HASH --verity-slot A|B --verity-image-uuid UUID; --root-uuid is the Btrfs store UUID' >&2
-  echo '       Physical service trial: use --physical-verity-service-trial for the original B, or --physical-forceoff-b-trial for the reviewed new B' >&2
+  echo '       Physical service trial: use --physical-verity-service-trial for the original B, --physical-forceoff-b-trial for force-off B, or --physical-watchdog-b-trial for the fixed QEMU watchdog B' >&2
   echo '       Physical A bootstrap: use --physical-verity-service-a-bootstrap with the fixed A manifest and sealed identical-content audit' >&2
   echo '       Force-off A bootstrap: use --physical-forceoff-a-bootstrap with its distinct A manifest and matching-content host audit' >&2
 }
@@ -18,7 +18,7 @@ EXPORT=''; OUTPUT=''; ROOT_FS=ext4 ROOT_SUBVOL=@ RESCUE_PRE_MOUNT=0
 VERIFIED_ROOT_TRIAL=0 VERIFIED_ROOT_SERVICE_TRIAL=0 VERIFIED_ROOT_SERVICE_V2_TRIAL=0
 PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' WATCHDOG_DRIVER='' DB_DER_PIN='' KERNEL_PIN='' INITRD_PIN=''
 EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
-PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0 PHYSICAL_FORCEOFF_B_TRIAL=0 PHYSICAL_A_BOOTSTRAP=0 PHYSICAL_FORCEOFF_A_BOOTSTRAP=0
+PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0 PHYSICAL_FORCEOFF_B_TRIAL=0 PHYSICAL_WATCHDOG_B_TRIAL=0 PHYSICAL_A_BOOTSTRAP=0 PHYSICAL_FORCEOFF_A_BOOTSTRAP=0
 VERITY_MANIFEST='' VERITY_MANIFEST_PIN='' VERITY_SLOT='' VERITY_IMAGE_UUID=''
 ROOT_AUDIT_BUNDLE='' PHYSICAL_AUDIT_BUNDLE='' PHYSICAL_A_AUDIT_BUNDLE=''
 AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
@@ -44,6 +44,7 @@ while (($#)); do
     --physical-verity-probe) PHYSICAL_VERITY_PROBE=1; shift;;
     --physical-verity-service-trial) PHYSICAL_VERITY_SERVICE_TRIAL=1; shift;;
     --physical-forceoff-b-trial) PHYSICAL_VERITY_SERVICE_TRIAL=1; PHYSICAL_FORCEOFF_B_TRIAL=1; shift;;
+    --physical-watchdog-b-trial) PHYSICAL_VERITY_SERVICE_TRIAL=1; PHYSICAL_WATCHDOG_B_TRIAL=1; shift;;
     --physical-verity-service-a-bootstrap) PHYSICAL_A_BOOTSTRAP=1; shift;;
     --physical-forceoff-a-bootstrap) PHYSICAL_A_BOOTSTRAP=1; PHYSICAL_FORCEOFF_A_BOOTSTRAP=1; shift;;
     --verity-manifest) [[ $# -ge 2 ]] || { usage; exit 2; }; VERITY_MANIFEST=$2; shift 2;;
@@ -80,6 +81,9 @@ uuid_pattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 }
 (( PHYSICAL_VERITY_PROBE + PHYSICAL_VERITY_SERVICE_TRIAL + PHYSICAL_A_BOOTSTRAP <= 1 )) || {
   echo 'Select one physical verity trial profile' >&2; exit 2
+}
+(( PHYSICAL_FORCEOFF_B_TRIAL + PHYSICAL_WATCHDOG_B_TRIAL <= 1 )) || {
+  echo 'Force-off and watchdog B trial profiles are exclusive' >&2; exit 2
 }
 if ((VERIFIED_ROOT_TRIAL || VERIFIED_ROOT_SERVICE_TRIAL || VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   [[ $ROOT_FS == btrfs && $ROOT_SUBVOL == @restored && $RESCUE_PRE_MOUNT == 0 ]] || {
@@ -132,6 +136,14 @@ if [[ $PROFILE == physical ]]; then
       if ((PHYSICAL_FORCEOFF_B_TRIAL)); then
         [[ $VERITY_MANIFEST_PIN == 586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240 ]] || {
           echo 'Force-off B signing requires the independently reviewed new manifest' >&2; exit 2
+        }
+      fi
+      if ((PHYSICAL_WATCHDOG_B_TRIAL)); then
+        [[ $VERITY_MANIFEST_PIN == 6b04036dc03379c5d4253fb820e78ca62ad030252178472d0877a2c012d71e34 &&
+           $KERNEL_PIN == 84f6087f33bf11513c36f4a4bc4606f51dceee168d181b91c3f9f69239c24487 &&
+           $INITRD_PIN == 3ee101dc46787d45e297414fd2eb30bb6b5866d08f211aa49ed0bcc0050286f9 &&
+           $WATCHDOG_DRIVER == qemu-i6300esb ]] || {
+          echo 'Watchdog B signing requires the reviewed QEMU driver, manifest, kernel and service initrd pins' >&2; exit 2
         }
       fi
     fi
@@ -236,6 +248,12 @@ if [[ $PROFILE == physical ]]; then
 fi
 release="$(<"$EXPORT/uname")"
 [[ "$release" =~ ^[A-Za-z0-9._+-]+-strict$ ]] || { echo 'Export is not a final strict kernel' >&2; exit 1; }
+if ((PHYSICAL_WATCHDOG_B_TRIAL)); then
+  [[ $release == 7.3.0-gentoo-u20261028PAMD4HVZCWDT-strict &&
+     $(sha256sum "$EXPORT/os-release" | cut -d' ' -f1) == c20ce80a46f47bca85c0b4273c90a1a77c24cf629fbc1d30426d24375b839172 ]] || {
+    echo 'Watchdog B export release or OS marker differs from the reviewed candidate' >&2; exit 1
+  }
+fi
 for option in 'CONFIG_EFI_STUB=y' 'CONFIG_BLK_DEV_INITRD=y' \
               'CONFIG_KERNEL_GZIP=y' 'CONFIG_SECURITY_SELINUX=y' \
               'CONFIG_DM_CRYPT=y' 'CONFIG_CRYPTO_AES=y' 'CONFIG_CRYPTO_XTS=y' \
@@ -338,7 +356,9 @@ if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
     --fsverity "$AUDIT_FSVERITY" --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
 fi
 if ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
-  if ((PHYSICAL_FORCEOFF_B_TRIAL)); then
+  if ((PHYSICAL_WATCHDOG_B_TRIAL)); then
+    physical_presign=$REPO/scripts/audit-physical-watchdog-b-host-presign.py
+  elif ((PHYSICAL_FORCEOFF_B_TRIAL)); then
     physical_presign=$REPO/scripts/audit-physical-forceoff-b-host-presign.py
   else
     physical_presign=$REPO/scripts/audit-physical-verity-host-presign.py

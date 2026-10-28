@@ -39,6 +39,11 @@ FORCEOFF_MANIFEST_SHA256 = {
     "B": "586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240",
 }
 FORCEOFF_ROOT_HASH = "c34c00895e3bd0e0ed3434e3ecef14d726ace4c7b7a975b0bda853cdca62318a"
+WATCHDOG_B_MANIFEST_SHA256 = "6b04036dc03379c5d4253fb820e78ca62ad030252178472d0877a2c012d71e34"
+WATCHDOG_B_ROOT_HASH = "0f8a797434afd3c917c5b3671959dd9e112f3dc839037a5195c8a2fa311223e6"
+WATCHDOG_B_RELEASE = "7.3.0-gentoo-u20261028PAMD4HVZCWDT-strict"
+WATCHDOG_B_CONFIG_SHA256 = "3fd2edfbf8611a39e6bd23f679f36a55e591ff73a9d91c32f878d159628dc547"
+WATCHDOG_B_CERT_SHA256 = "f8549ac0fb2d62d2724c8e53536e9042ffa26fbdeb434ab4b2af4bfbbe0a8526"
 
 
 class LiveError(Exception):
@@ -155,6 +160,10 @@ def loop_file(loop: Path, expected: Path, size: int, common) -> tuple[int, int]:
 
 def validate(args: argparse.Namespace, manifest: dict) -> None:
     slot = getattr(args, "slot", "B")
+    watchdog_b = getattr(args, "watchdog_b_trial", False)
+    forceoff = getattr(args, "forceoff_service_trial", False)
+    if watchdog_b and forceoff:
+        raise LiveError("force-off and watchdog B live profiles are exclusive")
     if os.geteuid() != 0:
         raise LiveError("live boot gate requires root")
     for name in ("manifest_sha256", "cmdline_sha256", "config_sha256",
@@ -169,7 +178,14 @@ def validate(args: argparse.Namespace, manifest: dict) -> None:
             manifest["slot"] != slot or
             manifest["subvolume"] != f"@physical-service-{slot}"):
         raise LiveError("manifest is not the reviewed physical service slot")
-    if getattr(args, "forceoff_service_trial", False):
+    if watchdog_b:
+        if (slot != "B" or args.manifest_sha256 != WATCHDOG_B_MANIFEST_SHA256 or
+                manifest["root_hash"] != WATCHDOG_B_ROOT_HASH or
+                args.release != WATCHDOG_B_RELEASE or
+                args.config_sha256 != WATCHDOG_B_CONFIG_SHA256 or
+                args.build_cert_sha256 != WATCHDOG_B_CERT_SHA256):
+            raise LiveError("watchdog B differs from its independently reviewed boot, manifest or module pins")
+    elif forceoff:
         if (args.manifest_sha256 != FORCEOFF_MANIFEST_SHA256[slot] or
                 manifest["root_hash"] != FORCEOFF_ROOT_HASH):
             raise LiveError("force-off service differs from its independently reviewed manifest and root")
@@ -253,13 +269,42 @@ def check_verity_config(compressed: bytes, approved_sha256: str) -> str:
     return digest
 
 
-def check_service_marker(os_release: str, *, forceoff: bool) -> None:
-    value = "B-20261028" if forceoff else "B-20261027"
+def check_service_marker(os_release: str, *, forceoff: bool,
+                         watchdog: bool = False) -> None:
+    if forceoff and watchdog:
+        raise LiveError("force-off and watchdog B markers are exclusive")
+    value = "B-WDT-20261028" if watchdog else ("B-20261028" if forceoff else "B-20261027")
     expected = f'GENTOOSHIT_PHYSICAL_SERVICE_TRIAL="{value}"'
     markers = [line for line in os_release.splitlines()
                if line.startswith("GENTOOSHIT_PHYSICAL_SERVICE_TRIAL=")]
     if markers != [expected]:
         raise LiveError("running verified root lacks the reviewed content marker")
+    if watchdog:
+        releases = [line for line in os_release.splitlines()
+                    if line.startswith("GENTOOSHIT_VERIFIED_RELEASE=")]
+        if releases != ['GENTOOSHIT_VERIFIED_RELEASE="B-wdt-trial-20261028"']:
+            raise LiveError("running watchdog B lacks its reviewed release marker")
+
+
+def check_watchdog_identity(sysfs: Path = Path("/sys"),
+                            node: Path = Path("/dev/watchdog0"),
+                            node_info: os.stat_result | None = None) -> dict[str, str]:
+    """Read identity without opening /dev/watchdog and arming NOWAYOUT."""
+    info = node.lstat() if node_info is None else node_info
+    if (not stat.S_ISCHR(info.st_mode) or info.st_uid != 0 or
+            stat.S_IMODE(info.st_mode) != 0o600):
+        raise LiveError("watchdog node is absent or has unsafe metadata")
+    dev = (sysfs / "class/watchdog/watchdog0/dev").read_text().strip()
+    if dev != f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
+        raise LiveError("watchdog character device differs from sysfs")
+    matches = []
+    for device in (sysfs / "bus/pci/devices").iterdir():
+        if ((device / "vendor").read_text().strip() == "0x8086" and
+                (device / "device").read_text().strip() == "0x25ab"):
+            matches.append(device.name)
+    if len(matches) != 1:
+        raise LiveError("QEMU i6300esb PCI watchdog identity differs")
+    return {"pci": matches[0], "node": str(node), "dev": dev}
 
 
 def verify(args: argparse.Namespace) -> dict[str, object]:
@@ -297,6 +342,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
             raise LiveError(f"signed storage selector differs: {required}")
     config = common.read_proc(Path("/proc/config.gz"), common.MAX_CONFIG_GZ)
     config_hash = check_verity_config(config, args.config_sha256)
+    watchdog = check_watchdog_identity() if getattr(args, "watchdog_b_trial", False) else None
     if b"[confidentiality]" not in common.read_proc(Path("/sys/kernel/security/lockdown"), 4096):
         raise LiveError("kernel confidentiality lockdown is not active")
     if run(["getenforce"], "SELinux mode") != "Enforcing" or not re.fullmatch(
@@ -387,7 +433,8 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
     if any(fstab.count(line) != 1 for line in EXPECTED_FSTAB):
         raise LiveError("verified fstab differs from the physical state mount plan")
     os_release = regular_bytes(Path("/usr/lib/os-release"), 4096).decode("utf-8")
-    check_service_marker(os_release, forceoff=getattr(args, "forceoff_service_trial", False))
+    check_service_marker(os_release, forceoff=getattr(args, "forceoff_service_trial", False),
+                         watchdog=getattr(args, "watchdog_b_trial", False))
     cert = Path(f"/usr/lib/modules/{args.release}/gentooshit-build.x509")
     if hashlib.sha256(regular_bytes(cert, 16384)).hexdigest() != args.build_cert_sha256:
         raise LiveError("installed module build certificate differs from independent pin")
@@ -401,7 +448,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         raise LiveError("verified root or encrypted storage chain changed during inspection")
     if check_esp_boot(args) != efi_before:
         raise LiveError("selected ESP, UKI or UEFI boot entry changed during inspection")
-    return {"release": args.release, "slot": slot_name,
+    report = {"release": args.release, "slot": slot_name,
             "manifest_sha256": args.manifest_sha256,
             "root_hash": manifest["root_hash"], "root_uuid": args.root_uuid,
             "luks_uuid": args.luks_uuid, "store_uuid": args.store_uuid,
@@ -411,14 +458,20 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
             "hash_tree_sha256": tree_sha, "cmdline_sha256": args.cmdline_sha256,
             "config_sha256": config_hash, "boot_id": args.boot_id.upper(),
             "esp_partuuid": args.esp_partuuid, "uki_sha256": args.uki_sha256}
+    if watchdog is not None:
+        report["watchdog"] = watchdog
+    return report
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--slot", choices=("A", "B"), default="B")
-    parser.add_argument("--forceoff-service-trial", action="store_true",
-                        help="pin the new force-off A/B manifests, root hash and service marker")
+    generation = parser.add_mutually_exclusive_group()
+    generation.add_argument("--forceoff-service-trial", action="store_true",
+                            help="pin the new force-off A/B manifests, root hash and service marker")
+    generation.add_argument("--watchdog-b-trial", action="store_true",
+                            help="pin the QEMU watchdog B manifest, root, kernel and module identities")
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--release", required=True)
     parser.add_argument("--luks-uuid", required=True)

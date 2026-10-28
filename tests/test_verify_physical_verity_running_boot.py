@@ -3,6 +3,8 @@
 import importlib.util
 import gzip
 import hashlib
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -131,6 +133,77 @@ class LiveVerityTests(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaisesRegex(
                     MODULE.LiveError, "reviewed content marker"):
                 MODULE.check_service_marker(changed, forceoff=True)
+
+    def test_watchdog_b_live_profile_pins_release_root_and_signer(self):
+        manifest = {
+            "release": MODULE.WATCHDOG_B_RELEASE, "slot": "B",
+            "subvolume": "@physical-service-B",
+            "root_hash": MODULE.WATCHDOG_B_ROOT_HASH,
+            "luks_uuid": "2ac1c163-1179-4d20-ab6c-59f697217193",
+            "store_uuid": "89abecec-f409-415b-987e-005877a0ec41",
+            "root_uuid": "dab50f26-7014-4a96-8ae2-310b0552af8e",
+        }
+        args = SimpleNamespace(
+            slot="B", watchdog_b_trial=True, release=manifest["release"],
+            luks_uuid=manifest["luks_uuid"], store_uuid=manifest["store_uuid"],
+            root_uuid=manifest["root_uuid"],
+            luks_device=Path("/dev/disk/by-id/reviewed-part2"),
+            esp_partuuid=PARTUUID, boot_id="000A",
+            manifest_sha256=MODULE.WATCHDOG_B_MANIFEST_SHA256,
+            config_sha256=MODULE.WATCHDOG_B_CONFIG_SHA256,
+            build_cert_sha256=MODULE.WATCHDOG_B_CERT_SHA256,
+            cmdline_sha256="1" * 64, pk_sha256="4" * 64,
+            kek_sha256="5" * 64, db_sha256="6" * 64,
+            uki_sha256="7" * 64)
+        with patch.object(MODULE.os, "geteuid", return_value=0), \
+                patch.object(MODULE.Path, "is_symlink", return_value=True):
+            MODULE.validate(args, manifest)
+            for name, wrong, error in (("manifest_sha256", "0" * 64, "watchdog B differs"),
+                                       ("config_sha256", "0" * 64, "watchdog B differs"),
+                                       ("build_cert_sha256", "0" * 64, "watchdog B differs"),
+                                       ("release", "7.3.0-wrong-strict", "reviewed physical service slot")):
+                with self.subTest(name=name), self.assertRaisesRegex(
+                        MODULE.LiveError, error):
+                    original = getattr(args, name)
+                    setattr(args, name, wrong)
+                    try:
+                        MODULE.validate(args, manifest)
+                    finally:
+                        setattr(args, name, original)
+            manifest["root_hash"] = HASH
+            with self.assertRaisesRegex(MODULE.LiveError, "watchdog B differs"):
+                MODULE.validate(args, manifest)
+
+    def test_watchdog_identity_uses_metadata_without_opening_device(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            sysfs = Path(temporary)
+            cls = sysfs / "class/watchdog/watchdog0"
+            cls.mkdir(parents=True)
+            (cls / "dev").write_text("251:0\n")
+            pci = sysfs / "bus/pci/devices/0000:00:04.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x8086\n")
+            (pci / "device").write_text("0x25ab\n")
+            node = Path("/dev/watchdog0")
+            info = SimpleNamespace(st_mode=stat.S_IFCHR | 0o600, st_uid=0,
+                                   st_rdev=os.makedev(251, 0))
+            self.assertEqual(MODULE.check_watchdog_identity(sysfs, node, info),
+                             {"pci": "0000:00:04.0", "node": str(node), "dev": "251:0"})
+            (cls / "dev").write_text("251:1\n")
+            with self.assertRaisesRegex(MODULE.LiveError, "differs from sysfs"):
+                MODULE.check_watchdog_identity(sysfs, node, info)
+            (cls / "dev").write_text("251:0\n")
+            (pci / "device").write_text("0x25ac\n")
+            with self.assertRaisesRegex(MODULE.LiveError, "PCI watchdog identity"):
+                MODULE.check_watchdog_identity(sysfs, node, info)
+
+    def test_watchdog_b_marker_is_unique(self):
+        marker = ('GENTOOSHIT_VERIFIED_RELEASE="B-wdt-trial-20261028"\n'
+                  'GENTOOSHIT_PHYSICAL_SERVICE_TRIAL="B-WDT-20261028"\n')
+        MODULE.check_service_marker(marker, forceoff=False, watchdog=True)
+        with self.assertRaisesRegex(MODULE.LiveError, "reviewed release marker"):
+            MODULE.check_service_marker(marker.replace("B-wdt-trial", "B-trial"),
+                                        forceoff=False, watchdog=True)
 
     def test_esp_gate_rejects_wrong_uki_digest_even_with_matching_boot_entry(self):
         args = SimpleNamespace(esp=Path("/run/reviewed-esp"),

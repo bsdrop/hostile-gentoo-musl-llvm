@@ -90,6 +90,8 @@ class SignedUkiPolicyTests(unittest.TestCase):
              MODULE.ORIGINAL_A_MANIFEST_SHA256, "independent A slot and manifest pin"),
             ("physical_forceoff_b_trial", "B", MODULE.FORCEOFF_B_MANIFEST_SHA256,
              MODULE.FORCEOFF_A_MANIFEST_SHA256, "independent B slot and manifest pin"),
+            ("physical_watchdog_b_trial", "B", MODULE.WATCHDOG_B_MANIFEST_SHA256,
+             MODULE.FORCEOFF_B_MANIFEST_SHA256, "independent B slot, manifest, kernel and initrd pins"),
         )
         with tempfile.TemporaryDirectory() as temporary:
             missing = Path(temporary) / "unsigned.efi"
@@ -104,10 +106,19 @@ class SignedUkiPolicyTests(unittest.TestCase):
                     uki=missing, cert=missing, kernel=missing, config=missing,
                     initrd=missing, cmdline=missing, os_release=missing,
                     uname_file=missing, **{flag: True})
+                if flag == "physical_watchdog_b_trial":
+                    args.kernel_sha256 = "84f6087f33bf11513c36f4a4bc4606f51dceee168d181b91c3f9f69239c24487"
+                    args.initrd_sha256 = "3ee101dc46787d45e297414fd2eb30bb6b5866d08f211aa49ed0bcc0050286f9"
                 with self.subTest(flag=flag, case="wrong pin"), self.assertRaisesRegex(
                         MODULE.UkiError, error):
                     MODULE.verify(args)
                 args.verity_manifest_sha256 = good_pin
+                if flag == "physical_watchdog_b_trial":
+                    args.kernel_sha256 = "4" * 64
+                    with self.subTest(flag=flag, case="wrong kernel"), self.assertRaisesRegex(
+                            MODULE.UkiError, error):
+                        MODULE.verify(args)
+                    args.kernel_sha256 = "84f6087f33bf11513c36f4a4bc4606f51dceee168d181b91c3f9f69239c24487"
                 with self.subTest(flag=flag, case="correct pin"), mock.patch.object(
                         MODULE.shutil, "which", return_value="/mock/sbverify"), self.assertRaises(
                         FileNotFoundError):

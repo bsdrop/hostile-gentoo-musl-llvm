@@ -133,6 +133,21 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
         self.assertNotIn("bzImage verification failed", result.stderr)
         self.assertFalse(self.output.exists())
 
+    def test_watchdog_b_trial_requires_fixed_release_pins_before_signing(self):
+        profile = ("--physical-watchdog-b-trial", "--verity-manifest", "/missing",
+                   "--verity-manifest-sha256", "0" * 64, "--verity-slot", "B",
+                   "--verity-image-uuid", "dab50f26-7014-4a96-8ae2-310b0552af8e",
+                   "--watchdog-driver", "qemu-i6300esb")
+        result = self.run_builder(extra=profile)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reviewed QEMU driver, manifest, kernel and service initrd pins",
+                      result.stderr)
+        self.assertFalse(self.output.exists())
+        result = self.run_builder(extra=("--physical-forceoff-b-trial", *profile))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("profiles are exclusive", result.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_vm_key_dir_and_wrong_db_pin_are_rejected(self):
         vm_dir = self.state / "gentooshit-secureboot"
         vm_dir.mkdir(mode=0o700)

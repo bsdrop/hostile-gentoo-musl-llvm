@@ -104,6 +104,10 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/audit-physical-verity-service.py",
                 "scripts/audit-physical-verity-host-presign.py",
                 "scripts/audit-physical-a-bootstrap-presign.py",
+                "scripts/audit-physical-forceoff-a-bootstrap-presign.py",
+                "scripts/audit-physical-forceoff-b-host-presign.py",
+                "scripts/audit-physical-watchdog-b-host-presign.py",
+                "scripts/observe-watchdog-reset-vm.py",
                 "scripts/watch-verified-root-vm-trial.py",
                 "scripts/verify-module-signatures.py", "scripts/normalize-module-tree-modes.py",
                 "scripts/verify-bzimage-config.py",
@@ -119,7 +123,8 @@ PYTHON_FILES = ("scripts/vmctl.py", "scripts/unlock-secure-vm.py",
                 "scripts/verify-recovery-bundle.py", "scripts/verify-recovery-pair.py",
                 "scripts/verify-recovery-verity.py",
                 "scripts/verify-offdevice-keyed-set.py",
-                "scripts/publish-recovery-bundle.py")
+                "scripts/publish-recovery-bundle.py",
+                "scripts/check-repo.py")
 PYTHON_MODULES = ("scripts/mount_isolation.py", "scripts/initrd_archive.py")
 
 

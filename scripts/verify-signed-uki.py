@@ -36,6 +36,7 @@ ROOT_SUBVOL = re.compile(r"@[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 ORIGINAL_A_MANIFEST_SHA256 = "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3"
 FORCEOFF_A_MANIFEST_SHA256 = "8bebe206b93fa50d011fb718daf29afc887dcf580fd31463aa8850b866941d28"
 FORCEOFF_B_MANIFEST_SHA256 = "586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240"
+WATCHDOG_B_MANIFEST_SHA256 = "6b04036dc03379c5d4253fb820e78ca62ad030252178472d0877a2c012d71e34"
 
 
 class UkiError(Exception):
@@ -198,9 +199,12 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         raise UkiError("independent initrd pin must be 64 lowercase SHA-256 hex digits")
     physical_verity_probe = getattr(args, "physical_verity_probe", False)
     forceoff_b = getattr(args, "physical_forceoff_b_trial", False)
+    watchdog_b = getattr(args, "physical_watchdog_b_trial", False)
     forceoff_a = getattr(args, "physical_forceoff_a_bootstrap", False)
+    if forceoff_b and watchdog_b:
+        raise UkiError("force-off and watchdog B postcopy profiles are exclusive")
     physical_verity_service_trial = (getattr(args, "physical_verity_service_trial", False) or
-                                     forceoff_b)
+                                     forceoff_b or watchdog_b)
     physical_verity_a_bootstrap = (getattr(args, "physical_verity_service_a_bootstrap", False) or
                                    forceoff_a)
     physical_verity = (physical_verity_probe or physical_verity_service_trial or
@@ -222,6 +226,11 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
         if forceoff_b and (args.verity_slot != "B" or
                            args.verity_manifest_sha256 != FORCEOFF_B_MANIFEST_SHA256):
             raise UkiError("force-off B requires its independent B slot and manifest pin")
+        if watchdog_b and (args.verity_slot != "B" or
+                           args.verity_manifest_sha256 != WATCHDOG_B_MANIFEST_SHA256 or
+                           kernel_pin != "84f6087f33bf11513c36f4a4bc4606f51dceee168d181b91c3f9f69239c24487" or
+                           initrd_pin != "3ee101dc46787d45e297414fd2eb30bb6b5866d08f211aa49ed0bcc0050286f9"):
+            raise UkiError("watchdog B requires its independent B slot, manifest, kernel and initrd pins")
     elif any(getattr(args, name, None) is not None for name in manifest_args):
         raise UkiError("physical verity manifest options require the physical probe profile")
     if shutil.which("sbverify") is None:
@@ -251,6 +260,9 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
             raise UkiError("reviewed kernel differs from the independent SHA-256 pin")
         if initrd_pin is not None and hashes["initrd"] != initrd_pin:
             raise UkiError("reviewed initrd differs from the independent SHA-256 pin")
+        if watchdog_b and (hashes["config"] != "3fd2edfbf8611a39e6bd23f679f36a55e591ff73a9d91c32f878d159628dc547" or
+                           hashes["osrel"] != "c20ce80a46f47bca85c0b4273c90a1a77c24cf629fbc1d30426d24375b839172"):
+            raise UkiError("watchdog B config or OS marker differs from the reviewed candidate")
         release_data = (input_dir / "uname").read_bytes()
         if not RELEASE.fullmatch(release_data):
             raise UkiError("reviewed kernel release is malformed")
@@ -374,6 +386,8 @@ def main() -> int:
                        help="fixed physical A recovery bootstrap with identical reviewed B data")
     trial.add_argument("--physical-forceoff-b-trial", action="store_true",
                        help="force-off physical B with its independently pinned manifest")
+    trial.add_argument("--physical-watchdog-b-trial", action="store_true",
+                       help="fixed QEMU watchdog B with pinned manifest, kernel and initrd")
     trial.add_argument("--physical-forceoff-a-bootstrap", action="store_true",
                        help="force-off physical A with its independently pinned manifest")
     parser.add_argument("--verity-manifest", type=Path)
