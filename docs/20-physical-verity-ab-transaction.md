@@ -129,9 +129,13 @@ considered watchdog driver. It is a prerequisite, **not** proof of an
 armed device: Linux watchdogs normally start when userspace opens
 `/dev/watchdog`, and `NOWAYOUT` keeps one from being disabled on close
 ([kernel watchdog API](https://docs.kernel.org/watchdog/watchdog-api.html)).
-The [separate QEMU direct-boot trial](../artifacts/physical-watchdog-i6300esb-direct-vm-20261028.md)
-now proves a post-userspace virtual-watchdog expiry and recovery of the
-same LUKS root. It bypassed UEFI/UKI and did not select an A/B fallback.
+The [direct-boot trial](../artifacts/physical-watchdog-i6300esb-direct-vm-20261028.md)
+and a [fresh own-key UKI trial](../artifacts/physical-watchdog-i6300esb-ownkey-vm-20261028.md)
+proved post-userspace QEMU watchdog expiry and recovery of the same LUKS
+root. Neither selected an A/B fallback. The UKI trial also showed that
+`wdctl` opens the device while querying it and can arm a `NOWAYOUT`
+watchdog. Treat opening the device as the start of a timed recovery test;
+inspect PCI identity and plan the reset window first.
 Measure the target's real watchdog identity and timeout, test one expiry
 with A first in BootOrder, and prove A's full live gate after the reset.
 For a disposable QEMU trial, the read-only
