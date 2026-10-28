@@ -182,6 +182,8 @@ and is not committed.
     physical file-backed dm-verity candidate, own-key boot and live gate evidence.
 19. [docs/18-physical-service-content-audit.md](docs/18-physical-service-content-audit.md) —
     exact read-only physical service B content audit procedure and its limits.
+20. [docs/19-physical-service-presign-audit.md](docs/19-physical-service-presign-audit.md) —
+    sealed host export audit required before a subsequent physical service signature.
 
 Code-only appendices: [docs/musl-code.md](docs/musl-code.md) (musl config: make.conf, USE, kernel,
 patches) and [docs/glibc-code.md](docs/glibc-code.md) (glibc desktop config: the GNOME/KDE/browser

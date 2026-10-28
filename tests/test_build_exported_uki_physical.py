@@ -204,6 +204,28 @@ class PhysicalUkiBuilderTests(unittest.TestCase):
                 self.assertIn("verified-root trial is VM-only", result.stderr)
                 self.assertFalse(self.output.exists())
 
+    def test_physical_service_signing_requires_full_host_audit_inputs(self):
+        profile = ("--physical-verity-service-trial", "--verity-manifest", "/missing",
+                   "--verity-manifest-sha256", "a" * 64, "--verity-slot", "B",
+                   "--verity-image-uuid", "497928fe-b2c8-4dbf-92de-a698ecdc6e66")
+        complete = ("--physical-audit-bundle", "/missing/bundle",
+                    "--audit-fuse2fs", "/missing/fuse2fs",
+                    "--audit-fsverity", "/missing/fsverity",
+                    "--audit-fsverity-library", "/missing/libfsverity.so")
+        for count in range(0, len(complete), 2):
+            with self.subTest(count=count):
+                result = self.run_builder(extra=(*profile, *complete[:count]))
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Physical service signing requires the complete sealed host root audit",
+                              result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_physical_audit_inputs_are_rejected_without_service_profile(self):
+        result = self.run_builder(extra=("--physical-audit-bundle", "/missing/bundle"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("only to the VM B or physical service B trial", result.stderr)
+        self.assertFalse(self.output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

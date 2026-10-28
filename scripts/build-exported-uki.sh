@@ -6,6 +6,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 usage() {
   echo "Usage: $0 --export-dir DIR --output IMAGE.efi [--root-fs ext4|btrfs] [--root-subvol @|@NAME] [--rescue-pre-mount|--verified-root-trial|--verified-root-service-trial|--verified-root-service-v2-trial]" >&2
   echo '       B trial: --root-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
+  echo '       Physical service B: --physical-audit-bundle DIR --audit-fuse2fs FILE --audit-fsverity FILE --audit-fsverity-library FILE' >&2
   echo "       Physical: add --physical-profile --storage nvme|ahci --input KIND --gpu KIND --network-driver CONFIG_NAME --only-net-vendor CONFIG_NAME --luks-uuid UUID --root-uuid UUID --db-cert-der-sha256 HASH --kernel-sha256 HASH --initrd-sha256 HASH [--module-allowlist PATH]" >&2
   echo '       Physical verity probe: add --physical-verity-probe --verity-manifest FILE --verity-manifest-sha256 HASH --verity-slot A|B --verity-image-uuid UUID; --root-uuid is the Btrfs store UUID' >&2
   echo '       Physical service trial: use --physical-verity-service-trial instead of --physical-verity-probe; only reviewed B/state layout is accepted' >&2
@@ -16,7 +17,7 @@ PROFILE=vm STORAGE='' MODULE_ALLOWLIST='' HOST_KVM='' DB_DER_PIN='' KERNEL_PIN='
 EXPECTED_LUKS_UUID='' EXPECTED_ROOT_UUID=''
 PHYSICAL_VERITY_PROBE=0 PHYSICAL_VERITY_SERVICE_TRIAL=0
 VERITY_MANIFEST='' VERITY_MANIFEST_PIN='' VERITY_SLOT='' VERITY_IMAGE_UUID=''
-ROOT_AUDIT_BUNDLE='' AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
+ROOT_AUDIT_BUNDLE='' PHYSICAL_AUDIT_BUNDLE='' AUDIT_FUSE2FS='' AUDIT_FSVERITY='' AUDIT_FSVERITY_LIBRARY=''
 REQUIRE_NFT_NAT=0 FIRMWARE_ZSTD_ONLY=0
 INPUTS=() GPUS=() NETWORK=() NET_VENDORS=() DISABLED=()
 while (($#)); do
@@ -30,6 +31,7 @@ while (($#)); do
     --verified-root-service-trial) VERIFIED_ROOT_SERVICE_TRIAL=1; shift;;
     --verified-root-service-v2-trial) VERIFIED_ROOT_SERVICE_V2_TRIAL=1; shift;;
     --root-audit-bundle) [[ $# -ge 2 ]] || { usage; exit 2; }; ROOT_AUDIT_BUNDLE=$2; shift 2;;
+    --physical-audit-bundle) [[ $# -ge 2 ]] || { usage; exit 2; }; PHYSICAL_AUDIT_BUNDLE=$2; shift 2;;
     --audit-fuse2fs) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FUSE2FS=$2; shift 2;;
     --audit-fsverity) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FSVERITY=$2; shift 2;;
     --audit-fsverity-library) [[ $# -ge 2 ]] || { usage; exit 2; }; AUDIT_FSVERITY_LIBRARY=$2; shift 2;;
@@ -134,14 +136,22 @@ else
   }
 fi
 if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
-  [[ -n $ROOT_AUDIT_BUNDLE && -n $AUDIT_FUSE2FS && -n $AUDIT_FSVERITY &&
+  [[ -n $ROOT_AUDIT_BUNDLE && -z $PHYSICAL_AUDIT_BUNDLE &&
+     -n $AUDIT_FUSE2FS && -n $AUDIT_FSVERITY &&
      -n $AUDIT_FSVERITY_LIBRARY ]] || {
     echo 'B trial signing requires the complete sealed host root audit bundle and parser paths' >&2; exit 2
   }
+elif ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
+  [[ -z $ROOT_AUDIT_BUNDLE && -n $PHYSICAL_AUDIT_BUNDLE &&
+     -n $AUDIT_FUSE2FS && -n $AUDIT_FSVERITY &&
+     -n $AUDIT_FSVERITY_LIBRARY ]] || {
+    echo 'Physical service signing requires the complete sealed host root audit bundle and parser paths' >&2; exit 2
+  }
 else
-  [[ -z $ROOT_AUDIT_BUNDLE && -z $AUDIT_FUSE2FS && -z $AUDIT_FSVERITY &&
+  [[ -z $ROOT_AUDIT_BUNDLE && -z $PHYSICAL_AUDIT_BUNDLE &&
+     -z $AUDIT_FUSE2FS && -z $AUDIT_FSVERITY &&
      -z $AUDIT_FSVERITY_LIBRARY ]] || {
-    echo 'Host root audit options belong only to the VM B trial' >&2; exit 2
+    echo 'Host root audit options belong only to the VM B or physical service B trial' >&2; exit 2
   }
 fi
 if [[ "$ROOT_FS" == ext4 ]]; then
@@ -290,6 +300,12 @@ fi
 if ((VERIFIED_ROOT_SERVICE_V2_TRIAL)); then
   python3 "$REPO/scripts/audit-verified-root-host-b-trial.py" \
     --bundle "$ROOT_AUDIT_BUNDLE" --fuse2fs "$AUDIT_FUSE2FS" \
+    --fsverity "$AUDIT_FSVERITY" --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
+fi
+if ((PHYSICAL_VERITY_SERVICE_TRIAL)); then
+  python3 -I "$REPO/scripts/audit-physical-verity-host-presign.py" \
+    --bundle "$PHYSICAL_AUDIT_BUNDLE" --manifest "$VERITY_MANIFEST" \
+    --manifest-sha256 "$VERITY_MANIFEST_PIN" --fuse2fs "$AUDIT_FUSE2FS" \
     --fsverity "$AUDIT_FSVERITY" --fsverity-library "$AUDIT_FSVERITY_LIBRARY"
 fi
 selected_cmdline="$EXPORT/boot.cmdline"

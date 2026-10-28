@@ -39,7 +39,7 @@ class VerifiedRootHostSignerGateTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 result = self.run_signer(*profile, "--root-audit-bundle", "/missing")
                 self.assertEqual(result.returncode, 2)
-                self.assertIn("only to the VM B trial", result.stderr)
+                self.assertIn("only to the VM B or physical service B trial", result.stderr)
 
 
 if __name__ == "__main__":

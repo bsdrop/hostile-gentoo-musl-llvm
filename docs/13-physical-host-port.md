@@ -952,6 +952,14 @@ SELinux xattr, checked the exact module tar inventory and reverified both
 complete 32 GiB dm-verity data ranges. It passed after the UKI had already
 been signed, so the signer still needs a pre-sign approval gate for future
 releases.
+The [fixed signer-host gate](19-physical-service-presign-audit.md) now
+requires a sealed encrypted Btrfs export and independently pinned parser
+tools for a subsequent `--physical-verity-service-trial` signature. The
+original B UKI predates this gate; a changed release needs new reviewed
+manifest, root and module pins.
+The [host pre-sign run](../artifacts/physical-verity-host-presign-gate-20261028.md)
+passed the complete 742,152-entry delta and both full 32 GiB dm-verity
+rechecks; no new signature was issued.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

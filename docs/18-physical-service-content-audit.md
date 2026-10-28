@@ -136,3 +136,6 @@ shutdown. The [run record](../artifacts/physical-verity-service-full-content-aud
 includes cleanup, varstore, ESP and temporary LUKS keyslot checks. A future
 signer must run an equivalent independent audit **before** signing a new
 physical release; this after-the-fact procedure alone is not that gate.
+The [signer-host pre-sign profile](19-physical-service-presign-audit.md)
+uses an encrypted read-only export bundle and repeats the complete audit
+before a subsequent physical service B signature.
