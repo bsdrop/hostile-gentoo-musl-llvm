@@ -960,6 +960,9 @@ manifest, root and module pins.
 The [host pre-sign run](../artifacts/physical-verity-host-presign-gate-20261028.md)
 passed the complete 742,152-entry delta and both full 32 GiB dm-verity
 rechecks; no new signature was issued.
+The [physical A/B release contract](20-physical-verity-ab-transaction.md)
+records the B-only code paths and the boot, state and failure checks still
+required before this service can be promoted or rolled back.
 The [verified-root direction](16-verified-root.md) advanced from a
 [small rescue probe](../artifacts/verity-root-image-boot-probe-20261027.md)
 and [LUKS-internal signed-initrd probe](../artifacts/verity-root-embedded-auto-20261027.md)

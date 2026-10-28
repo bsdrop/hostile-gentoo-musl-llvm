@@ -1,0 +1,82 @@
+# Physical dm-verity A/B release contract
+
+This is the acceptance contract for moving the current
+[own-key physical service B VM](../artifacts/physical-verity-service-own-key-nvme-20261027.md)
+from one signed root to a recoverable A/B release. It is **not an installed
+A/B implementation**. The current service UKI, signed initrd, state hooks,
+live verifier and [host signer gate](19-physical-service-presign-audit.md)
+are all fixed to `@physical-service-B`. The generic
+[`uki-abctl.sh`](../scripts/uki-abctl.sh) requires `/` to be the unlocked
+`cryptroot` filesystem, whereas the physical service mounts `/` from
+`gentooshit-physical-verified-root`. Calling that helper on the physical
+service is therefore invalid.
+
+## Release identities and custody
+
+Each slot needs its own independently reviewed `physical-file-v1` manifest
+with the exact LUKS and store UUIDs, slot name, subvolume, ext4 UUID,
+32 GiB data and tree geometry, salt and root hash. The matching UKI must
+embed that manifest and its fixed fail-closed command line. The A and B
+UKI SHA-256 values, their own-key db certificate, and both manifest digests
+must be kept outside the candidate root and ESP. Reflinked images can share
+extents, but the final root hashes and signed manifest identities must be
+checked separately. A mutable Btrfs subvolume flag is not a signature or
+an anti-rollback counter.
+
+The first transition should establish a **known-good A** from the currently
+booted physical service content, with a distinct signed A manifest and UKI,
+then boot that A before staging a changed B. Only after A has passed its
+own live boot gate may B become an inactive candidate. This prevents a
+newly built but unbooted A from being treated as the recovery path. Keep a
+separate, independently authenticated rescue boot and LUKS header backup.
+The original B UKI and image must remain available until A is proven.
+
+## Required release sequence
+
+| Stage | Required evidence before the next stage |
+| --- | --- |
+| Build | Offline complete-root diff against the reviewed source, signed module inventory, strict SELinux policy and labels, deterministic list of changed files and state migrations. |
+| Seal | Private read-only image/tree subvolume; complete `veritysetup verify` of every data block with independently pinned salt/root hash and tree digest. |
+| Sign | Host-side pre-sign audit of the **candidate generation** and exact reviewed kernel/initrd/manifest; private db key stays off the guest. The fixed B gate cannot approve a new root hash by changing its caller-supplied digest. |
+| Publish | Verify both UKIs and their embedded storage selectors; copy the inactive UKI to the ESP through a synchronized temporary file and rename. Require exact A/B/fallback inventory and unique Boot#### entries bound to the ESP partition number, PARTUUID and LBA range. |
+| Trial | Leave known-good A first in BootOrder and as the removable fallback. Set only one-shot BootNext to B. Do not write a promotion variable before B has actually booted. |
+| Accept | From B, independently pin and verify the live firmware keys, BootCurrent entry, UKI, kernel config, LUKS chain, dm-verity mapping and root hash, strict SELinux, module signatures, encrypted mounts, audit, and service health. Recheck UEFI and mount identities at the end. |
+| Promote | Move B to first in BootOrder only after acceptance. Keep A and its image bootable, then reboot B as the default and exercise an explicit rollback to A. |
+
+The existing [physical live gate](../scripts/verify-physical-verity-running-boot.py)
+proves the fixed B profile only: it requires `slot=B`, the B subvolume, B
+UKI path and B marker. The
+[`derive-physical-verity-initrd.py`](../scripts/derive-physical-verity-initrd.py)
+and [`verify-physical-initrd.py`](../scripts/verify-physical-initrd.py)
+service modes, plus the resolver and state hooks, also require B. An A/B
+implementation must update all of those checks together and test both
+manifest identities. It must preserve the signed opener's refusal to mount
+the mutable Btrfs store as an unchecked root.
+
+## Failure and state boundary
+
+After a reset, the one-shot B attempt must fall back to A following a missing
+image, modified data block, modified tree, wrong signed root hash, missing
+resolver state, or strict SELinux policy failure. For a hang after firmware handoff, a
+physical watchdog or independent operator must reset the machine; BootNext
+alone cannot reset a hung OS. A watchdog must be tested with a bounded
+number of resets and an authenticated A boot, so it cannot create a boot
+loop. Corruption handling must not use dm-verity ignore modes or silently
+switch to the writable backing filesystem.
+
+The currently shared writable `@verity-state-v1` holds `/var` and `/home`.
+A root rollback does not undo writes made there by B. Before any update that
+changes a database, account, package state or service schema, define and
+test a compatible forward/backward state format or an explicit recovery
+transaction. A Btrfs snapshot alone can lose writes made by users after
+the snapshot; it is not an automatic state rollback. The initial VM A/B
+exercise can use a root-only marker change with no state migration, but
+that result must not be presented as application-consistent rollback.
+
+An older but valid own-key UKI can still be selected after rollback or by
+an attacker who can write firmware variables or the ESP. If freshness is
+required, design and test a separate monotonic policy tied to the signed
+release; Secure Boot and dm-verity authenticate a generation but do not
+date it. Finish the VM failure matrix before a real host trial, then repeat
+firmware, storage, unlock, GPU, NIC, suspend and recovery tests on each
+Intel, AMD and NVIDIA machine actually targeted.

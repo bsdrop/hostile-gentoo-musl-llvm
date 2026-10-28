@@ -232,6 +232,10 @@ approvals, not a physical-host signing profile.
 
 ## Decisions required before a physical trial
 
+The [physical A/B release contract](20-physical-verity-ab-transaction.md)
+lists the exact B-only code paths and the evidence required to make a
+second signed service slot safely trialable.
+
 - Choose and test a production block layout. The full trial mounted a
   complete Gentoo image and tree held as private files inside unlocked Btrfs,
   using read-only loops and dm-verity. Dedicated block volumes reduce file

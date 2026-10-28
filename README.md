@@ -184,6 +184,8 @@ and is not committed.
     exact read-only physical service B content audit procedure and its limits.
 20. [docs/19-physical-service-presign-audit.md](docs/19-physical-service-presign-audit.md) —
     sealed host export audit required before a subsequent physical service signature.
+21. [docs/20-physical-verity-ab-transaction.md](docs/20-physical-verity-ab-transaction.md) —
+    explicit release, trial, failure and rollback contract for the still-missing physical A/B service.
 
 Code-only appendices: [docs/musl-code.md](docs/musl-code.md) (musl config: make.conf, USE, kernel,
 patches) and [docs/glibc-code.md](docs/glibc-code.md) (glibc desktop config: the GNOME/KDE/browser
