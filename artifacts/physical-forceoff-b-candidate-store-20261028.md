@@ -279,8 +279,8 @@ The independent signed-UKI verifier now has force-off A/B profiles that
 require their respective new manifest pins; the live boot gate has a
 separate force-off mode requiring those pins, the new root hash and exact
 `B-20261028` content marker. The old A bootstrap mode remains separate.
-The host suite passed 226 tests after these changes. The A signed UKI
-subsequently passed the postcopy gate below; B remains pending.
+The host suite passed 226 tests after these changes. The A and B signed
+UKIs subsequently passed separate postcopy gates below.
 
 A private 16-file read-only ISO was staged for the later VM live gate. It
 contains the current verifier scripts, both manifests, exact module path
@@ -315,5 +315,35 @@ section gave the copy SHA-256
 Even with that new whole-file digest supplied as the expected pin, the
 same postcopy gate rejected it at PE signature verification. The changed
 copy was removed after checking that the original A UKI digest remained
-unchanged. The db private key remains in tmpfs for B; A is not yet on the
-ESP or booted.
+unchanged. At this point the db private key remained in tmpfs for B; A was
+not yet on the ESP or booted.
+
+### B own-key UKI and postcopy rejection
+
+The B signer ran as a two-core-limited detached user service after an
+earlier API session ended unexpectedly during FUSE comparison. It repeated
+the complete sealed-host B audit: both old/new 32 GiB SHA-256 and dm-verity
+passes before inspection, full FUSE `diff` and `rsync`, 742,199 common
+file/label/metadata entries, the 47-entry signed-module archive, then full
+old/new dm-verity passes again. Its audit JSON matched the independently
+completed host audit exactly. The signer service exited 0; its log SHA-256
+is `7cda66c5197fa00102b1d6cc6424dff1189c8c6e238abdbf0e31121a225de214`.
+Both FUSE mounts and their reflink views were removed before completion.
+
+The owner-only signed `B-forceoff.efi` is 24,001,920 bytes with SHA-256
+`ac211785aedd3e4a69bb6072f05dc7cdc479d335838f9404731bf83ed1674039`.
+The independent postcopy gate accepted its PE signature, exact bzImage and
+initrd sections, own-key db DER pin, B manifest, image UUID and dm-verity
+root hash. Its JSON report SHA-256 is
+`75746d64bb70d26aac9f212ed7837cd134788331125915120e74e462a4c98e95`;
+the error log is empty. A one-bit change at offset `0x30000` in a reflinked
+copy gave SHA-256
+`51afc8170782567c0ce6a1627e9060d0cbdde120573e3bc71664ff32e24fa5e1`.
+Even with that altered whole-file hash supplied as the expected pin, the
+verifier rejected its PE signature. The changed copy was removed and the
+original B hash rechecked. A mode-`0400` reflink baseline preserves the
+signed B bytes with zero exclusive extents.
+
+Both force-off UKIs are now signed and host-verified under the same disposable
+db. They have **not** been published to the blank ESP or booted. The db
+private key remains in tmpfs until the two-UKI retirement gate passes.
