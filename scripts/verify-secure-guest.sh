@@ -48,6 +48,17 @@ check() {
   local label="$1"; shift
   if "$@"; then printf 'PASS  %s\n' "$label"; else printf 'FAIL  %s\n' "$label" >&2; failures=$((failures+1)); fi
 }
+installed_paths_have_final_labels() {
+  local suspect
+  local -a roots=(/etc /usr)
+  [[ -d /etc && ! -L /etc && -d /usr && ! -L /usr ]] || return 1
+  if [[ -e /opt || -L /opt ]]; then
+    [[ -d /opt && ! -L /opt ]] || return 1
+    roots+=(/opt)
+  fi
+  suspect="$(find "${roots[@]}" -xdev -context '*portage_tmp_t*' -print -quit)" || return 1
+  [[ -z "$suspect" ]]
+}
 efi_flag() {
   local name="$1" expected="$2" file
   file="$(find /sys/firmware/efi/efivars -maxdepth 1 -name "$name-*" -print -quit 2>/dev/null)"
@@ -255,6 +266,7 @@ check 'no Xorg server installed' bash -c '! compgen -G "/var/db/pkg/x11-base/xor
 check 'no XWayland server installed' bash -c '! compgen -G "/var/db/pkg/x11-base/xwayland-[0-9]*" >/dev/null'
 check 'SELinux enforcing' bash -c '[[ $(getenforce) == Enforcing ]]'
 check 'strict SELinux loaded' bash -c 'sestatus | grep -Eq "Loaded policy name:[[:space:]]+strict$"'
+check '/etc, /usr and /opt have no Portage temporary labels' installed_paths_have_final_labels
 for module in pipewire seatd xserver wayland; do
   check "strict $module policy module loaded" bash -c 'semodule -s strict -l | grep -qx "$1"' _ "$module"
 done

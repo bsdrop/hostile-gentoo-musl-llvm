@@ -70,6 +70,17 @@ udev_rules_have_final_labels() {
     -context '*portage_tmp_t*' -print -quit)" || return 1
   [[ -z "$suspect" ]]
 }
+installed_paths_have_final_labels() {
+  local suspect
+  local -a roots=(/etc /usr)
+  [[ -d /etc && ! -L /etc && -d /usr && ! -L /usr ]] || return 1
+  if [[ -e /opt || -L /opt ]]; then
+    [[ -d /opt && ! -L /opt ]] || return 1
+    roots+=(/opt)
+  fi
+  suspect="$(find "${roots[@]}" -xdev -context '*portage_tmp_t*' -print -quit)" || return 1
+  [[ -z "$suspect" ]]
+}
 
 check 'musl libc' bash -c 'ldd --version 2>&1 | grep -qi "musl libc"'
 check 'OpenRC PID 1' bash -c '[[ $(cat /proc/1/comm) == init ]] && command -v rc-status >/dev/null'
@@ -90,6 +101,7 @@ if (( HARDWARE_CANDIDATE )); then
   check 'Yama ptrace mode 2' bash -c '[[ $(sysctl -n kernel.yama.ptrace_scope 2>/dev/null) == 2 ]]'
 fi
 check 'installed udev rules have final SELinux labels' udev_rules_have_final_labels
+check '/etc, /usr and /opt have no Portage temporary labels' installed_paths_have_final_labels
 for module in pipewire seatd xserver wayland; do
   check "strict $module policy module loaded" strict_module "$module"
 done

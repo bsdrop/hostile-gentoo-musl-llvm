@@ -37,3 +37,57 @@ This hook corrects paths recorded for the merged package. It does not replace
 a whole-system relabel after policy migrations or recover files created by
 an unrelated service under the wrong context. The periodic security sweep
 still performs a full persistent-filesystem relabel after an applied update.
+
+## 2026-10-28 recheck of the older musl source image
+
+An owner-only Btrfs reflink of the stopped 2026-10-25 musl qcow2 booted
+`7.3.0-gentoo-strict` with musl 1.2.6, OpenRC and strict/Enforcing. The
+original disk was not mounted for writing. Root entered `sysadm_t`, an actual
+`desktop` SSH login entered `user_t`, audit reported `lost=0`, and the home
+boundary check passed. The guest's **installed older** verifier returned
+zero failures, but the **current repository** verifier rejected three
+`sys-fs/lvm2` udev rules still labeled `portage_tmp_t`. The guest's
+`/etc/portage/bashrc` predated the post-merge hook above.
+
+After `restorecon` corrected those three rules, a wider scan found **899
+additional** `portage_tmp_t` entries under `/etc`, `/usr` and `/opt`,
+including an AsciiDoc Python `entry_points.txt`. The refreshed verifier now
+fails on any such entry in those installed system paths. It failed on this
+clone before relabeling. The command run in the guest was:
+
+```sh
+find /etc /usr /opt -xdev -context '*portage_tmp_t*' -print0 |
+  xargs -0 -r restorecon
+```
+
+The count became zero. The refreshed verifier passed with zero failed checks
+both before and after a further reboot; the labels persisted. The new boot's
+raw audit log had zero denials targeting `portage_tmp_t`, versus udev and
+`semanage` denials before relabeling. Six enforced AVCs from other SSH/OpenRC
+and DHCP operations remained at the time of inspection; no broad allow rule
+was added. The [plain-guest verifier](../scripts/verify-guest.sh) and
+[encrypted-guest verifier](../scripts/verify-secure-guest.sh) now check the
+installed path set. Only the plain VM path was exercised live in this
+first part of the follow-up; this does not claim a fresh full install.
+
+### Separate encrypted VM recheck
+
+A disposable reflink of the older encrypted qcow2 booted its own-key UKI
+after the copied OVMF varstore passed the PK/KEK/db gate and the existing
+test LUKS key was submitted over an unlogged private serial connection.
+The running guest reported musl 1.2.6, strict/Enforcing, `sysadm_t`, audit
+`lost=0`, and the widened `/etc`/`/usr`/`/opt` label check **passed without
+relabeling**. The current secure-guest verifier failed one other check:
+this old snapshot did not yet contain `/root/verify-home-boundary.sh`, which
+the current [migration script](../scripts/migrate-to-luks.sh) installs.
+The same current helper was copied into **only the disposable clone**, checked
+against host SHA-256
+`ce8c79c4bac0c3787343cd74600cdf90baaf2a759b084c7faf205e11149f78fc`,
+and relabeled with `restorecon`. The complete current secure-guest verifier
+then reported **zero failed checks**, including Secure Boot, LUKS2, strict
+SELinux, installed-path labels and the single-user home boundary. An actual
+`desktop` SSH session entered `user_u:user_r:user_t`, had a `0700` home and
+could not read root's authorized-keys file. The raw boot audit log still
+contained 21 enforced AVCs at inspection time, none
+targeting `portage_tmp_t`; eight were `cryptsetup`'s denied self-`getsched`
+requests. No allow rule was added. Neither original qcow2 was altered.
