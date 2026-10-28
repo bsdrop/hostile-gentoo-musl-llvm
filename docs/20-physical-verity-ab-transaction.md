@@ -5,11 +5,14 @@ This is the acceptance contract for moving the current
 from one signed root to a recoverable A/B release. It is **not an installed
 A/B implementation**. The current signed B service UKI, its initrd/state
 hooks, historical live gate and [B host signer gate](19-physical-service-presign-audit.md)
-are fixed to `@physical-service-B`. The generic
+are fixed to `@physical-service-B`. The ordinary mode of
 [`uki-abctl.sh`](../scripts/uki-abctl.sh) requires `/` to be the unlocked
-`cryptroot` filesystem, whereas the physical service mounts `/` from
-`gentooshit-physical-verified-root`. Calling that helper on the physical
-service is therefore invalid. An [unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
+`cryptroot` filesystem. Its explicit `--physical-verity-root ROOT_HASH`
+mode checks the live read-only dm-verity root, independently supplied root
+hash and encrypted read-only image store before changing UEFI selection.
+That mode has synthetic negative tests; it still needs a real A/B VM run
+and the separate complete live acceptance gate before promotion. An
+[unsigned A initrd bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
 has since passed the archive and manifest gates. A separate A host signer
 gate and unsigned export exist, while the B signer remains B-only and the
 live postboot checker now has a separately pinned A mode. A read-only A
@@ -51,6 +54,19 @@ The original B UKI and image must remain available until A is proven.
 | Trial | Leave known-good A first in BootOrder and as the removable fallback. Set only one-shot BootNext to B. Do not write a promotion variable before B has actually booted. |
 | Accept | From B, independently pin and verify the live firmware keys, BootCurrent entry, UKI, kernel config, LUKS chain, dm-verity mapping and root hash, strict SELinux, module signatures, encrypted mounts, audit, and service health. Recheck UEFI and mount identities at the end. |
 | Promote | Move B to first in BootOrder only after acceptance. Keep A and its image bootable, then reboot B as the default and exercise an explicit rollback to A. |
+
+For the initial recovery-bootstrap trial, B remains the known default and
+fallback while A is tested. After both signed UKIs, UEFI entries and the
+full B live gate agree, mount the ESP read-only at `/boot` with private
+permissions. Invoke `uki-abctl.sh --physical-verity-root` with the pinned
+`e35b193c9e0ec37b100f2634da56b717a591057f159eff032628b116a4656e3c`
+root hash, `trial B`, the independently inventoried B/A Boot IDs and both
+UKI SHA-256 pins. The controller checks one active entry for each slot,
+exact ESP GPT geometry, B fallback and the encrypted dm-verity mount before
+setting only BootNext. Its `promote` action is for the subsequently booted
+and fully accepted A; `rollback` restores B as the default. A later changed
+B release reverses the known/candidate roles only after A has itself become
+a known-good boot.
 
 The existing [physical live gate](../scripts/verify-physical-verity-running-boot.py)
 proved the fixed B profile with `slot=B`, its B subvolume, B UKI path and B

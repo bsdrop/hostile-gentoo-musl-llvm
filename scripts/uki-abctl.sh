@@ -3,9 +3,15 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 trial|promote|rollback KNOWN_SLOT KNOWN_BOOT_ID CANDIDATE_BOOT_ID A_SHA256 B_SHA256" >&2
+  echo "Usage: $0 [--physical-verity-root ROOT_HASH] trial|promote|rollback KNOWN_SLOT KNOWN_BOOT_ID CANDIDATE_BOOT_ID A_SHA256 B_SHA256" >&2
   exit 2
 }
+physical_root_hash=''
+if [[ ${1:-} == --physical-verity-root ]]; then
+  [[ $# -eq 8 && $2 =~ ^[0-9a-f]{64}$ ]] || usage
+  physical_root_hash=$2
+  shift 2
+fi
 [[ $# -eq 6 ]] || usage
 action=$1 known_slot=$2 known_id=${3^^} candidate_id=${4^^} a_sha=$5 b_sha=$6
 [[ $EUID -eq 0 && -d /sys/firmware/efi/efivars ]] || { echo 'UEFI root guest required' >&2; exit 2; }
@@ -25,11 +31,44 @@ efi_flag() {
 efi_flag SecureBoot 1 && efi_flag SetupMode 0 || { echo 'Secure Boot is not enforced' >&2; exit 1; }
 [[ $(getenforce) == Enforcing ]] || { echo 'SELinux is not enforcing' >&2; exit 1; }
 [[ $(findmnt -no FSTYPE /boot) == vfat ]] || { echo 'ESP is not mounted at /boot' >&2; exit 1; }
-root_source=$(findmnt -no SOURCE /)
-[[ $(readlink -f "${root_source%%\[*}") == $(readlink -f /dev/mapper/cryptroot) ]] || {
-  echo 'Root is not mounted from cryptroot' >&2; exit 1
+physical_root_active() {
+  local expected=$1 root_source root_options store_source store_options status field value
+  command -v veritysetup >/dev/null || { echo 'Missing veritysetup' >&2; return 1; }
+  root_source=$(findmnt -no SOURCE /)
+  root_options=$(findmnt -no OPTIONS /)
+  [[ $(readlink -f "${root_source%%\[*}") == \
+     $(readlink -f /dev/mapper/gentooshit-physical-verified-root) &&
+     $(findmnt -no FSTYPE /) == ext4 &&
+     ,$root_options, == *,ro,* && ,$root_options, == *,norecovery,* ]] || {
+    echo 'Root is not the read-only physical dm-verity mount' >&2; return 1
+  }
+  status=$(veritysetup status gentooshit-physical-verified-root) || return 1
+  for field in 'type:VERITY' 'status:verified' 'mode:readonly' "root hash:$expected"; do
+    value=${field#*:}
+    field=${field%%:*}
+    [[ $(grep -Eic "^[[:space:]]*${field}:[[:space:]]*${value}[[:space:]]*$" <<< "$status") -eq 1 ]] || {
+      echo "Physical dm-verity $field differs from the independent root pin" >&2; return 1
+    }
+  done
+  store_source=$(findmnt -no SOURCE /run/gentooshit-physical-verity-store)
+  store_options=$(findmnt -no OPTIONS /run/gentooshit-physical-verity-store)
+  [[ $(readlink -f "${store_source%%\[*}") == $(readlink -f /dev/mapper/cryptroot) &&
+     $(findmnt -no FSTYPE /run/gentooshit-physical-verity-store) == btrfs &&
+     ,$store_options, == *,ro,* && ,$store_options, == *,nosuid,* &&
+     ,$store_options, == *,nodev,* && ,$store_options, == *,noexec,* ]] &&
+    cryptsetup status cryptroot >/dev/null || {
+    echo 'Encrypted physical image store is not the reviewed read-only mount' >&2; return 1
+  }
 }
-cryptsetup status cryptroot >/dev/null || { echo 'cryptroot is not active' >&2; exit 1; }
+if [[ -n $physical_root_hash ]]; then
+  physical_root_active "$physical_root_hash" || exit 1
+else
+  root_source=$(findmnt -no SOURCE /)
+  [[ $(readlink -f "${root_source%%\[*}") == $(readlink -f /dev/mapper/cryptroot) ]] || {
+    echo 'Root is not mounted from cryptroot' >&2; exit 1
+  }
+  cryptsetup status cryptroot >/dev/null || { echo 'cryptroot is not active' >&2; exit 1; }
+fi
 esp_device=$(findmnt -no SOURCE /boot)
 esp_guid=$(blkid -s PARTUUID -o value "$esp_device")
 [[ $esp_guid =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'ESP PARTUUID is unavailable' >&2; exit 1; }
