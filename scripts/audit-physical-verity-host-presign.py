@@ -25,7 +25,7 @@ ROOT = HERE.parent
 DEPENDENCY_SHA256 = {
     "audit-verified-root-host-b-trial.py": "3ce257048d419f0c44d985f042bc099af9a5c088427f7e66f8192beffcda6ef9",
     "audit-physical-verity-service.py": "a815953715c2f7248166d4a5a4846e5ec7792c5d5db46dfe8d9904c39634e7df",
-    "verify-physical-verity-candidate.py": "776b234a8ea84f7b84aa492ff70a1d963cc398bd37751dbdf7eb628b013d15ec",
+    "verify-physical-verity-candidate.py": "0d56dc1dc7e4d1b64e9120b30421cab24fc1913e152c1cc5bfee1735d192115f",
     "mount_isolation.py": "92aa8dd0e4060d1fc6b8559dfc8d0e8d485296b0065954673e6e3ed9fd26e613",
 }
 OLD_MANIFEST_SHA256 = "2d10dc1d45068866a82acb8eaadcedf0e406ff2d70176d84f1d4ffa158524d78"
