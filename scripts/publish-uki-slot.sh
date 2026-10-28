@@ -24,9 +24,13 @@ for tool in efibootmgr findmnt blkid cryptsetup sha256sum od stat getenforce lsb
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 efi_flag() {
-  local file
-  file=$(find /sys/firmware/efi/efivars -maxdepth 1 -name "$1-*" -print -quit)
-  [[ -n $file && $(od -An -tu1 -j4 -N1 "$file" | tr -d '[:space:]') == "$2" ]]
+  local name=$1 expected=$2 root=${3:-/sys/firmware/efi/efivars} file value_hex
+  [[ $name == SecureBoot || $name == SetupMode ]] &&
+    [[ $expected == 0 || $expected == 1 ]] || return 1
+  file=$root/$name-8be4df61-93ca-11d2-aa0d-00e098032b8c
+  [[ -f $file && ! -L $file && $(stat -c %s "$file") == 5 ]] || return 1
+  printf -v value_hex '%02x' "$expected"
+  [[ $(od -An -tx1 -N5 "$file" | tr -d '[:space:]') == "06000000$value_hex" ]]
 }
 efi_flag SecureBoot 1 && efi_flag SetupMode 0 || { echo 'Secure Boot is not enforced' >&2; exit 1; }
 [[ $(getenforce) == Enforcing ]] || { echo 'SELinux is not enforcing' >&2; exit 1; }
