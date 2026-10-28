@@ -118,3 +118,33 @@ The destination's first and last MiB had the same SHA-256 before and after
 both tests (`30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58`).
 The temporary source mounts were gone after each run. Both trial qcow2 files
 passed `qemu-img check` after VM shutdown; the disposable inputs were deleted.
+
+## Current plain verifier and home-label negative trial
+
+The plain install now places the same home-boundary helper used by the
+encrypted guest beside `/root/verify-hostile.sh`. To check an older image
+without trusting its installed scripts, the host runs the current pair through
+`scripts/verify-current-plain-guest.sh --final-kernel` over pinned SSH. It
+extracts them into a private `/run` directory and removes that directory when
+the check exits.
+
+A new 2-vCPU reflink of the unchanged historical musl source booted
+`7.3.0-gentoo-strict`, strict/Enforcing and root `sysadm_t`. The current pair
+failed **two** checks for its existing temporary Portage labels while the
+home-boundary check passed. In that disposable clone, this command corrected
+all 902 affected installed paths:
+
+```sh
+find /etc /usr /opt -xdev -context '*portage_tmp_t*' -print0 |
+  xargs -0 -r restorecon
+```
+
+The count fell to zero and the current pair then reported **zero** failed
+checks. To exercise the new boundary gate, `/home/desktop` was deliberately
+relabeled from `user_home_dir_t` to `default_t` while retaining mode `0700`.
+The old DAC-mode check still passed, but the home-boundary check failed; a
+`restorecon /home/desktop` restored the label and the full check passed again.
+After a reboot, strict/Enforcing, audit `lost=0`, both label checks and the
+full current verifier still passed. The wrapper left no temporary files under
+`/run`. The original qcow2 was never modified; the trial clone was shut down
+and removed after `qemu-img check`.

@@ -204,6 +204,9 @@ available only if every rule in that file has been checked against the fresh gue
 permissive until these checks pass; see [04-selinux.md](04-selinux.md).
 After that reboot, run `/root/verify-hostile.sh`; it checks the actual libc, compiler selection, kernel
 hardening, SELinux domain, absence of Xorg/PulseAudio/systemd, key-only SSH, and relevant services.
+The current installer places `/root/verify-home-boundary.sh` beside it; the
+final verifier checks home labels, confined login mapping, and the SSH read
+rule through that helper. A missing helper fails this check.
 See [04-selinux.md](04-selinux.md) for the expected `sysadm_u:sysadm_r:sysadm_t` context and the
 policy-review steps.
 
@@ -212,15 +215,18 @@ that removes the SELinux disable and permissive toggles. Boot that distinct `-st
 `/root/verify-hostile.sh --final-kernel`; keep a powered-off snapshot from before the rebuild.
 The [later recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image)
 found that a verifier already installed in an old VM can miss newly detected
-label errors. On a reused source image, run the repository's current copy
+label errors. On a reused source image, run both current repository checks
 over the pinned SSH connection as well:
 
 ```sh
-scripts/gssh 'bash -s -- --final-kernel' < scripts/verify-guest.sh
+scripts/verify-current-plain-guest.sh --final-kernel
 ```
 
 A disposable reflink of the recorded old image failed this current check.
-Relabeling its installed paths and rebooting made that clone pass.
+Relabeling its installed paths and rebooting made that clone pass the then-current
+verifier. The wrapper sends the current verifier and home-boundary helper to a
+private `/run` directory and removes them afterward; it does not rely on the
+guest's installed copies. Review any new failures on an older image.
 
 ## 5. Snapshot
 

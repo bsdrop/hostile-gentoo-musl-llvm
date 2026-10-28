@@ -178,7 +178,7 @@ an older verifier installed inside the image may miss later checks:
 
 ```sh
 GENTOO_RUNTIME_DIR=qemu-run/validation-20261025 GENTOO_SSH_PORT=2225 \
-  scripts/gssh 'bash -s -- --final-kernel' < scripts/verify-guest.sh
+  scripts/verify-current-plain-guest.sh --final-kernel
 ```
 
 Use the runtime, port and SSH key for your own source VM. The result must be

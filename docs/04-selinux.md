@@ -255,8 +255,11 @@ home but could not read root's SSH key. The `httpd_enable_homedirs` and
 `httpd_read_user_content` booleans were off, and policy search found no
 `sshd_t` read rule for `user_home_t`. The separate
 [`verify-home-boundary.sh`](../scripts/verify-home-boundary.sh) is installed
-with the encrypted image and called by its final verifier so a later mode,
-label, login mapping, boolean, or policy regression fails the check.
+with both the current plain and encrypted images and called by their final
+verifiers so a later mode, label, login mapping, boolean, or policy regression
+fails the check. On an older plain image, run the repository's current pair
+with [`verify-current-plain-guest.sh`](../scripts/verify-current-plain-guest.sh)
+over pinned SSH rather than trusting its installed verifier.
 
 This is a **single-user** boundary, not a claim that strict policy hides every
 home file from every privileged process. In this guest's installed reference

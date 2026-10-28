@@ -81,6 +81,13 @@ installed_paths_have_final_labels() {
   suspect="$(find "${roots[@]}" -xdev -context '*portage_tmp_t*' -print -quit)" || return 1
   [[ -z "$suspect" ]]
 }
+home_boundary() {
+  local helper
+  helper="$(dirname -- "${BASH_SOURCE[0]}")/verify-home-boundary.sh"
+  [[ -f "$helper" && ! -L "$helper" && -O "$helper" ]] || return 1
+  ! find "$helper" -maxdepth 0 -perm /022 -print -quit | grep -q . || return 1
+  bash "$helper"
+}
 
 check 'musl libc' bash -c 'ldd --version 2>&1 | grep -qi "musl libc"'
 check 'OpenRC PID 1' bash -c '[[ $(cat /proc/1/comm) == init ]] && command -v rc-status >/dev/null'
@@ -125,6 +132,7 @@ check 'pam_xdg installed' present_package 'sys-auth/pam_xdg-[0-9]*'
 check 'desktop account in seat group' bash -c 'id -nG desktop | tr " " "\n" | grep -qx seat'
 check 'desktop home is private' bash -c '[[ $(stat -c %a /home/desktop) == 700 ]]'
 check '/home listing is private' bash -c '[[ $(stat -c %a /home) == 711 ]]'
+check 'single-user home labels, login mapping, and SSH read boundary' home_boundary
 check 'desktop XDG runtime directory is private and correctly labeled' runtime_labels
 check 'ordinary SELinux logins are confined' bash -c 'semanage login -l | grep -Eq "^__default__[[:space:]]+user_u"'
 check 'PAM SELinux session close configured' bash -c 'grep -Eq "^session[[:space:]]+required[[:space:]]+pam_selinux\.so[[:space:]]+close$" /etc/pam.d/system-login'
