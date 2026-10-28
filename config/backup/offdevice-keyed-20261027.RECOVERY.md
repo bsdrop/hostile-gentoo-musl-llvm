@@ -37,7 +37,7 @@ this set directory:
 
 ```sh
 source scripts/secure-tool-env.sh
-taskset -c 10,11 nice -n 10 python3 scripts/verify-offdevice-keyed-set.py \
+taskset -c 4,5 nice -n 10 python3 scripts/verify-offdevice-keyed-set.py \
   "$OFFDEVICE_SET"
 ```
 
