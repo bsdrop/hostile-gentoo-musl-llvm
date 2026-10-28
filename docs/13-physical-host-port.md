@@ -123,9 +123,10 @@ the loop driver. The [resolved Gentoo 7.3 candidate](../artifacts/physical-verif
 passed this static gate. A later
 [isolated build](../artifacts/physical-verified-root-kernel-build-20261027.md)
 compiled its own bzImage and 13 signed modules, then verified their embedded
-config, signatures and PCI aliases. The candidate has not booted or been
-signed as a physical UKI; the current physical signing profile still rejects
-the VM-only verified-root trial mode.
+config, signatures and PCI aliases. That first isolated build remained an
+unbooted candidate. The later HVZ build described below supplied the NVMe
+and own-key OVMF VM boots. The physical signing profile rejects the VM-only
+verified-root trial modes; neither build has a physical-machine boot result.
 A [zstd follow-up](../artifacts/physical-verified-root-zstd-firmware-build-20261027.md)
 resolved and built a separate physical-only release after the first build's
 AMDGPU module rejected all 14 compressed host firmware files. The new
