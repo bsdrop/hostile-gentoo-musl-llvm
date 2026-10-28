@@ -259,3 +259,25 @@ measurement `7e7d413687b5182d9a7729702a1620dafc984aba2f7f18e142017cf36abbce32`.
 The bundle is `ro=true`; two full cold reads of its tree and the new A
 auditor's manifest, storage and fs-verity preflight passed. Its two complete
 32 GiB host audit passes and an A live boot remain pending.
+
+### Prepared postcopy and live gates
+
+The independent signed-UKI verifier now has force-off A/B profiles that
+require their respective new manifest pins; the live boot gate has a
+separate force-off mode requiring those pins, the new root hash and exact
+`B-20261028` content marker. The old A bootstrap mode remains separate.
+The host suite passed 226 tests after these changes. No signed UKI has
+passed either new gate yet.
+
+A private 16-file read-only ISO was staged for the later VM live gate. It
+contains the current verifier scripts, both manifests, exact module path
+allowlist, boot command line and the new public PK/KEK/db certificates.
+Its internal `SHA256SUMS` digest is
+`3d4e7eb06c9e0faa9ed0d32c7986a89eff9b3e83dbb0083bfe213d1c700c5acb`;
+the complete ISO SHA-256 is
+`ed9a0fd590baa0236ba8f542d6d99d8fc58945acd87b106660d4c92d31166cb0`.
+Rock Ridge lists exactly 16 root-owned regular files, and every extracted
+file matched the staged bundle byte for byte. A and B invocations reached
+the expected non-root refusal on the host after their internal checksum
+checks. The ISO still needs full guest hash verification before mounting
+and an actual live A/B boot result.
