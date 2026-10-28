@@ -202,6 +202,19 @@ the B service initrd, exact signed storage command line, candidate
 `os-release`, kernel config and release. It is a prepared input, **not a
 signed UKI or boot result**.
 
+A separate **test-only** RSA-4096 PK/KEK/db hierarchy was generated in
+owner-only host tmpfs for the pending A/B UKIs. The public DER SHA-256 pins
+are PK `21d2db589283a18b505662d9238fff992e8c7a23e70ced8d2aa5640cfc61f62d`,
+KEK `c9a002439033fc173db01620660ea53540d6823d8f99600a8dc3e0395ee96e0b`,
+and db `7e169606f89476b7d9e6ad6b8f910e848d67d84e6ad17aa3e4b54e3982597d55`.
+An empty OVMF template was enrolled with those exact three certificates,
+Secure Boot enabled and no Microsoft trust; its preboot varstore SHA-256 is
+`311bed303ae3dd9ca993667ebc5d383d72e9dc561866edf3755ea3fa5dfefce0`.
+Independent verification passed using only retained public certificates.
+PK and KEK private keys were then retired from tmpfs. The db private key
+remains only in owner-only tmpfs until both reviewed UKIs can be signed;
+no UKI has been signed from this hierarchy yet.
+
 ### Provisional A bootstrap inputs
 
 An A manifest was derived from the same B image/tree identity by changing
