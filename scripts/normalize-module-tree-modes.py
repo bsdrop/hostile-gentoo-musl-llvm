@@ -43,8 +43,20 @@ def allowlist(path: Path) -> set[str]:
 
 
 def inventory(root: Path, release: str, expected: set[str], owner: int):
-    base = root / "lib/modules" / release
-    for path in (root, root / "lib", root / "lib/modules", base):
+    lib = root / "lib"
+    lib_info = lib.lstat()
+    if stat.S_ISLNK(lib_info.st_mode):
+        # Gentoo's merged /usr uses exactly this relative link. Never
+        # follow an absolute or caller-chosen link out of an offline root.
+        if lib_info.st_uid != owner or os.readlink(lib) != "usr/lib":
+            raise ValueError(f"unsafe module-tree lib symlink: {lib}")
+        parents = (root, root / "usr", root / "usr/lib",
+                   root / "usr/lib/modules")
+        base = root / "usr/lib/modules" / release
+    else:
+        parents = (root, lib, root / "lib/modules")
+        base = root / "lib/modules" / release
+    for path in (*parents, base):
         info = path.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:
             raise ValueError(f"unsafe module-tree directory: {path}")

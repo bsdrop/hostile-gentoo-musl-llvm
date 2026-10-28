@@ -78,6 +78,25 @@ class InstalledPublicModesTest(unittest.TestCase):
         self.assertIn("public module certificate mode differs", result.stderr)
         self.assertEqual(certificate.stat().st_mode & 0o777, 0o600)
 
+    def test_gentoo_usrmerge_relative_lib_link_resolves_inside_root(self):
+        (self.root / "usr").mkdir()
+        (self.root / "lib").rename(self.root / "usr/lib")
+        (self.root / "lib").symlink_to("usr/lib")
+        result = self.gate("--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.gate().returncode, 0)
+        self.assertEqual(self.module.stat().st_mode & 0o777, 0o644)
+
+    def test_absolute_lib_link_cannot_redirect_out_of_offline_root(self):
+        (self.root / "usr").mkdir()
+        (self.root / "lib").rename(self.root / "usr/lib")
+        (self.root / "lib").symlink_to("/usr/lib")
+        result = self.gate("--apply")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unsafe module-tree lib symlink", result.stderr)
+        self.assertEqual((self.root / "usr/lib/modules" / RELEASE /
+                          "kernel/drivers/known.ko").stat().st_mode & 0o777, 0o600)
+
 
 if __name__ == "__main__":
     unittest.main()
