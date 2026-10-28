@@ -67,6 +67,21 @@ accepted the original A UKI again; a publication preflight with no B UKI
 failed before attaching the ESP. These are preparation checks, not an A/B
 boot or a successful publication.
 
+A separate 16-file read-only Rock Ridge ISO is prepared for the future
+postboot live gate. It includes the current A/B checker code, both pinned
+manifests, the exact physical module-path list, command-line reference and
+the **new** public PK/KEK/db certificates. The ISO has no Python bytecode or
+unlisted directories; `xorriso -r` reports its files as root-owned, and its
+internal `SHA256SUMS` digest is
+`fb010965ee9af236a0d5470e9ad3e63f7d78f6591738b411ef346804910f9751`.
+The complete ISO SHA-256 is
+`ff5365ede7ab2f9c4249681e79da588108f82ef8d5e39d8e58ae651d1db9ce2e`.
+The launch script pins that hash and attaches the ISO as a CD-ROM. The guest
+must still hash the entire read-only CD-ROM **before** mounting or executing
+it, using that host-retained digest; its runner takes the independently
+inventoried Boot ID, UKI SHA-256 and by-id devices. No live A/B gate result
+is claimed yet.
+
 The unrelated server VM remains running. This run's project QEMU trials
 and host audits are confined to host CPUs 10–11; the A staging VM used
 2 vCPUs and 4 GiB RAM. The temporary printable LUKS slot 3
