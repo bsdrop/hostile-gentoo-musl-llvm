@@ -58,6 +58,24 @@ processes or impose a host RSS limit after launch. It never signals existing
 VMs. Manually issued QEMU commands outside these launchers still need
 their own CPU affinity, priority and memory review.
 
+## Runtime disk space
+
+The ignored `qemu-run/` directory holds VM disks, OVMF variables and trial
+evidence; its size can dwarf the tracked source. On a Btrfs host, inspect
+both directory totals and shared extents before deciding what to archive:
+
+```sh
+du -h -d1 qemu-run
+btrfs filesystem du -s qemu-run
+df -h .
+```
+
+`du` counts reflinked image references more than once; `df` shows current
+filesystem headroom. Keep a source image and its recovery copy until the
+replacement has passed its boot and content gates. Before moving an old
+image, confirm it is not open by QEMU or a loop device, then verify the
+archive hash and image format before removing the local copy.
+
 ## Reaching the guest
 
 - SSH: host `127.0.0.1:2224` → guest `:22` (user `root`, public-key authentication). Wrapper:
