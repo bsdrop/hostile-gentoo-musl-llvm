@@ -93,12 +93,27 @@ and host audits are confined to host CPUs 10–11; the A staging VM used
 exists only on disposable root clones and must be removed after the trial;
 the original binary key and source disk slots 0–2 remain intact.
 
+## B signer completion
+
+The new-key B signer repeated the complete sealed host pre-sign audit and
+exited successfully. Its JSON report was saved separately and is
+**byte-identical** to the final-code B host audit v3, SHA-256
+`b0e5b4156540da7bd13156dfc339f4d7dc7d03029ffd53b685ee5ec1cb471996`.
+The signer log SHA-256 was
+`b2bca77445674e69c65519a78ae77eb3ebf8a1d4e4ce6fce94118bb5f138db30`.
+The two read-only FUSE audit mounts were removed before signing completed.
+
+The resulting B UKI SHA-256 is
+`e2de7e649f493462bddc3b155b259e191f2294aa514ca15151667961c44896d3`.
+An independent postcopy gate accepted its PE signature, kernel/config,
+initrd, B manifest, image UUID and dm-verity root under the same new db DER
+pin `68bfb03f00145353438dce03ae4be5c6285d6494c388d7f0cd2d23975c5ed983`.
+The A UKI passed its independent gate again after B signing. These checks
+prove the copied files, not an A/B boot under the new varstore.
+
 ## Pending acceptance evidence
 
-- The final-code complete B host audit passed; the B signer must finish its
-  own mandatory repeat and issue a B UKI under the **same new db**.
-- Verify B with the independent postcopy gate. Once both UKIs pass, unlink
-  the disposable PK/KEK/db **private** keys from host tmpfs before boot;
+- Unlink the disposable PK/KEK/db **private** keys from host tmpfs before boot;
   keep the reviewed public certificates for firmware and PE verification.
   The disposable VM launcher rejects a present private-key directory and
   reruns both UKI postcopy gates before starting QEMU. Its preboot negative
@@ -114,5 +129,5 @@ the original binary key and source disk slots 0–2 remain intact.
 - Verify postboot OVMF, ESP and LUKS state, remove only the clone's temporary
   LUKS keyslot and unlink the printable trial unlock secret from tmpfs.
 
-No A boot, B new-key signature, automatic rollback or real physical-host
-result is claimed by this pre-publish record.
+No A boot, new-key B boot, automatic rollback or real physical-host result
+is claimed by this pre-publish record.
