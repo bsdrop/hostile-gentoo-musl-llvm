@@ -56,5 +56,5 @@ PK/KEK/db gate. At stop, the clone qcow2 had 3.52 GiB exclusive and
 
 This incrementally built physical-only kernel was **not booted** and has no
 new initrd, signed UKI, verified-root release image or physical host result.
-A clean-source build remains a useful independent check before selecting it
-for the next A/B release.
+A separate [clean-source build](physical-force-module-off-clean-build-20261028.md)
+later passed the same static gates. Neither release has a live boot result.

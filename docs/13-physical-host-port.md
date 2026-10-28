@@ -401,9 +401,11 @@ reason. Check the next resolved `.config` before signing it.
 A separate [incremental Gentoo 7.3 build](../artifacts/physical-force-module-off-incremental-build-20261028.md)
 now resolves both forced operations to `n`, compiles a distinct physical-only
 `bzImage` and 13 signed modules, and passes the independent embedded-config,
-module, PCI-alias and firmware gates. It reused prior build objects and has
-not booted. A clean build and then a signed A/B release are still separate
-acceptance steps.
+module, PCI-alias and firmware gates. A later
+[clean-source build](../artifacts/physical-force-module-off-clean-build-20261028.md)
+passed the same gates with a separate release and new module certificate.
+Neither kernel has booted. A matching signed A/B release and live boot remain
+separate acceptance steps.
 The optional
 [`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
 requests the 70 other Ethernet vendor menus found enabled in the PAMD2
