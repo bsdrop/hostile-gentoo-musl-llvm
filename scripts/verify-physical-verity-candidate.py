@@ -14,6 +14,7 @@ import re
 import stat
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -149,6 +150,35 @@ def command(argv: list[str], label: str, timeout: int = 60) -> str:
     return result.stdout.strip()
 
 
+def check_ext4_image(path: Path, image_bytes: int, root_uuid: str) -> None:
+    """Read the pinned image superblock without widening its SELinux label.
+
+    blkid runs in fsadm_t under strict policy and cannot read the image's
+    narrower lvm_var_lib_t label, while the verity tool can. The fixed
+    superblock fields are enough to bind the signed image to this profile.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        block = os.pread(fd, 1024, 1024)
+        after = os.fstat(fd)
+    finally:
+        os.close(fd)
+    fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
+            before.st_size != image_bytes or len(block) != 1024 or
+            any(getattr(before, name) != getattr(after, name) for name in fields)):
+        raise CandidateError("data image changed during ext4 superblock inspection")
+    if block[56:58] != b"\x53\xef" or not int.from_bytes(block[96:100], "little") & 0x40:
+        raise CandidateError("data image ext4 magic or extents feature differs")
+    log_block_size = int.from_bytes(block[24:28], "little")
+    blocks = int.from_bytes(block[4:8], "little") | (int.from_bytes(block[336:340], "little") << 32)
+    if log_block_size > 6 or blocks * (1024 << log_block_size) != image_bytes:
+        raise CandidateError("data image ext4 geometry differs from the manifest")
+    if str(uuid.UUID(bytes=block[104:120])) != root_uuid:
+        raise CandidateError("data image UUID differs from the manifest")
+
+
 def block_id(path: Path) -> tuple[int, int]:
     info = path.stat()
     if not stat.S_ISBLK(info.st_mode):
@@ -257,11 +287,7 @@ def verify(args: argparse.Namespace) -> dict[str, str | int]:
     if digest_file(tree, values["hash_bytes"]) != values["hash_sha256"]:
         raise CandidateError("hash tree differs from the manifest")
     data_sha256 = digest_file(image, values["data_bytes"])
-    for key, expected in (("TYPE", "ext4"), ("UUID", values["root_uuid"])):
-        actual = command(["blkid", "-p", "-s", key, "-o", "value", str(image)],
-                         f"ext4 {key} probe")
-        if actual != expected:
-            raise CandidateError(f"data image {key} differs from the manifest")
+    check_ext4_image(image, values["data_bytes"], values["root_uuid"])
     command(["veritysetup", "--no-superblock", "--format=1", "--hash=sha256",
              "--data-block-size=4096", "--hash-block-size=4096",
              f"--data-blocks={values['data_blocks']}", f"--salt={values['salt']}",

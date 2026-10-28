@@ -7,6 +7,11 @@ from a disposable A/B trial to an actual physical release. The
 proved separate B and A live boots, A promotion, and recovery to A after
 firmware rejected a signature-corrupted B. It is **not a physical-host A/B
 installation** or a test of a validly signed kernel hang. The original B
+trial uses an older kernel and root generation. The
+[new force-off B candidate](../artifacts/physical-forceoff-b-candidate-store-20261028.md)
+is sealed and passed the full read-only storage gate, but is unsigned and
+unbooted; the older A trial is not a known-good A for this new generation.
+The original B
 service UKI, initrd/state hooks, and
 [B host signer gate](19-physical-service-presign-audit.md) are fixed to
 `@physical-service-B`. The ordinary mode of

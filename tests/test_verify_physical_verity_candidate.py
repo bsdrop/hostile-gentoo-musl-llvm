@@ -58,8 +58,8 @@ class PhysicalVerityCandidateTests(unittest.TestCase):
             with self.subTest(bad=bad[-80:]), self.assertRaises(MODULE.CandidateError):
                 MODULE.parse_manifest(bad)
 
-    @unittest.skipUnless(shutil.which("mkfs.ext4") and shutil.which("veritysetup")
-                         and shutil.which("blkid"), "requires e2fsprogs, cryptsetup and blkid")
+    @unittest.skipUnless(shutil.which("mkfs.ext4") and shutil.which("veritysetup"),
+                         "requires e2fsprogs and cryptsetup")
     def test_real_ext4_tree_and_data_corruption(self):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
@@ -91,6 +91,34 @@ class PhysicalVerityCandidateTests(unittest.TestCase):
                                       mapper_device=None, luks_device=None)
             report = MODULE.verify(args)
             self.assertEqual(report["verified"], "complete-data-and-tree")
+            with image.open("r+b") as stream:
+                stream.seek(1024 + 56)
+                magic = stream.read(2)
+                stream.seek(1024 + 56)
+                stream.write(b"\0\0")
+            with self.assertRaisesRegex(MODULE.CandidateError, "ext4 magic"):
+                MODULE.verify(args)
+            with image.open("r+b") as stream:
+                stream.seek(1024 + 56)
+                stream.write(magic)
+                stream.seek(1024 + 104)
+                fs_uuid = stream.read(16)
+                stream.seek(1024 + 104)
+                stream.write(b"\0" * 16)
+            with self.assertRaisesRegex(MODULE.CandidateError, "UUID differs"):
+                MODULE.verify(args)
+            with image.open("r+b") as stream:
+                stream.seek(1024 + 104)
+                stream.write(fs_uuid)
+                stream.seek(1024 + 24)
+                block_size = stream.read(4)
+                stream.seek(1024 + 24)
+                stream.write(b"\xff" * 4)
+            with self.assertRaisesRegex(MODULE.CandidateError, "ext4 geometry"):
+                MODULE.verify(args)
+            with image.open("r+b") as stream:
+                stream.seek(1024 + 24)
+                stream.write(block_size)
             with self.assertRaisesRegex(MODULE.CandidateError, "physical store needs root"):
                 MODULE.verify(argparse.Namespace(**{**vars(args), "file_only": False}))
             with image.open("r+b") as stream:
