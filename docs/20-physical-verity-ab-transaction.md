@@ -16,6 +16,9 @@ live postboot checker now has a separately pinned A mode. A read-only A
 image/tree snapshot was exported from a B-booted VM clone, passed the
 host pre-sign gate, and a new-key A UKI passed independent postcopy checks.
 That UKI has not been installed or booted; A is not yet a known-good slot.
+The [own-key A/B handoff record](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)
+tracks the stopped ESP/OVMF baseline and the evidence still needed before
+the first A boot.
 
 ## Release identities and custody
 
