@@ -7,6 +7,10 @@ KEY_DIR="${GENTOO_KEY_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/gentooshit-secu
 RUNTIME="${GENTOO_SECURE_RUNTIME_DIR:-$SECURE_REPO/qemu-run/secureboot}"
 TEMPLATE="${GENTOO_UEFI_VARS_TEMPLATE:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}"
 OUTPUT="${GENTOO_SECURE_VARS:-$RUNTIME/OVMF_VARS.fd}"
+case "$(readlink -m -- "$KEY_DIR")" in
+  "$SECURE_REPO"|"$SECURE_REPO"/*)
+    echo 'Refusing Secure Boot private keys inside the repository' >&2; exit 1;;
+esac
 command -v virt-fw-vars >/dev/null || { echo 'virt-fw-vars is required' >&2; exit 1; }
 [[ -r "$TEMPLATE" ]] || { echo "Missing OVMF vars template: $TEMPLATE" >&2; exit 1; }
 template_inspection="$(virt-fw-vars --input "$TEMPLATE" --print --verbose 2>&1)"
