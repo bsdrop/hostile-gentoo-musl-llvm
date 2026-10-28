@@ -14,7 +14,7 @@ for digest in "$new_sha" "$known_sha"; do [[ $digest =~ ^[0-9a-f]{64}$ ]] || usa
   echo 'New UKI must differ from the known and previous candidate images' >&2; exit 2
 }
 [[ $EUID -eq 0 && -d /sys/firmware/efi/efivars ]] || { echo 'UEFI root guest required' >&2; exit 2; }
-for tool in efibootmgr findmnt blkid cryptsetup sha256sum od stat getenforce; do
+for tool in efibootmgr findmnt blkid cryptsetup sha256sum od stat getenforce lsblk; do
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 efi_flag() {
@@ -67,8 +67,50 @@ else
   (( (8#$(stat -c %a "$target") & 8#77) == 0 )) || { echo 'Unsafe target slot mode' >&2; exit 1; }
 fi
 
-esp_guid=$(blkid -s PARTUUID -o value "$(findmnt -no SOURCE /boot)")
+esp_device=$(findmnt -no SOURCE /boot)
+esp_guid=$(blkid -s PARTUUID -o value "$esp_device")
 [[ $esp_guid =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'ESP PARTUUID is unavailable' >&2; exit 1; }
+esp_devnum=$(lsblk --nodeps --noheadings --raw --output MAJ:MIN "$esp_device")
+[[ $esp_devnum =~ ^[0-9]+:[0-9]+$ ]] || { echo 'ESP block identity is unavailable' >&2; exit 1; }
+unique_esp_partuuid() {
+  local sys_root=$1 guid=$2 device=$3 uevent field count=0 found=''
+  for uevent in "$sys_root"/class/block/*/uevent; do
+    [[ -r $uevent ]] || continue
+    while IFS= read -r field; do
+      [[ ${field,,} != "partuuid=${guid,,}" ]] || {
+        count=$((count + 1))
+        read -r found < "${uevent%/uevent}/dev" || return 1
+      }
+    done < "$uevent"
+  done
+  [[ $count -eq 1 && $found == "$device" ]]
+}
+unique_esp_partuuid /sys "$esp_guid" "$esp_devnum" || {
+  echo 'ESP PARTUUID is duplicated or belongs to another partition' >&2; exit 1
+}
+esp_sys=$(readlink -f "/sys/dev/block/$esp_devnum")
+# Linux sysfs start/size use 512-byte sectors; UEFI HD() uses logical LBAs.
+[[ -r $esp_sys/partition && -r $esp_sys/start && -r $esp_sys/size &&
+   -r $esp_sys/../queue/logical_block_size ]] || {
+  echo 'ESP partition geometry is unavailable' >&2; exit 1
+}
+read -r esp_part_no < "$esp_sys/partition"
+read -r esp_start_sectors < "$esp_sys/start"
+read -r esp_size_sectors < "$esp_sys/size"
+read -r esp_logical < "$esp_sys/../queue/logical_block_size"
+[[ $esp_part_no =~ ^[1-9][0-9]*$ && $esp_start_sectors =~ ^[1-9][0-9]*$ &&
+   $esp_size_sectors =~ ^[1-9][0-9]*$ && $esp_logical =~ ^[1-9][0-9]*$ ]] || {
+  echo 'ESP partition geometry is malformed' >&2; exit 1
+}
+(( esp_logical >= 512 && esp_logical % 512 == 0 &&
+   esp_start_sectors * 512 % esp_logical == 0 &&
+   esp_size_sectors * 512 % esp_logical == 0 )) || {
+  echo 'ESP partition geometry is not LBA aligned' >&2; exit 1
+}
+esp_start_lba=$((esp_start_sectors * 512 / esp_logical))
+esp_size_lba=$((esp_size_sectors * 512 / esp_logical))
+printf -v esp_start_hex '0x%x' "$esp_start_lba"
+printf -v esp_size_hex '0x%x' "$esp_size_lba"
 state=$(efibootmgr -v)
 [[ $state != *'BootNext:'* ]] || { echo 'Clear a pending BootNext before publishing' >&2; exit 1; }
 current=$(sed -n 's/^BootCurrent: \([0-9A-Fa-f]\{4\}\)$/\U\1/p' <<< "$state")
@@ -76,8 +118,19 @@ order=$(sed -n 's/^BootOrder: \([0-9A-Fa-f,]*\)$/\U\1/p' <<< "$state")
 [[ $current =~ ^[0-9A-F]{4}$ && ${order%%,*} == "$current" ]] || {
   echo 'Current boot is not the default entry' >&2; exit 1
 }
-entry=$(grep -E "^Boot${current}\\*[[:space:]]" <<< "$state" || true)
-grep -Eiq "HD\\([0-9]+,GPT,${esp_guid},[^)]*\\)/\\\\EFI\\\\Gentoo\\\\${other}\\.efi$" <<< "$entry" || {
+entry_matches() {
+  local id=$1 slot=$2 line
+  local -a matches=()
+  mapfile -t matches < <(grep -E "^Boot${id}\\*?[[:space:]]" <<< "$state" || true)
+  [[ ${#matches[@]} -eq 1 ]] || { echo "Boot$id is missing or duplicated" >&2; return 1; }
+  line=${matches[0]}
+  [[ $line == "Boot${id}"\** ]] || { echo "Boot$id is not active" >&2; return 1; }
+  [[ $(grep -oE 'HD\(' <<< "$line" | wc -l) -eq 1 ]] || {
+    echo "Boot$id has an ambiguous device path" >&2; return 1
+  }
+  grep -Eiq "HD\\(${esp_part_no},GPT,${esp_guid},(0x0*${esp_start_hex#0x}|0*${esp_start_lba}),(0x0*${esp_size_hex#0x}|0*${esp_size_lba})\\)/\\\\EFI\\\\Gentoo\\\\${slot}\\.efi$" <<< "$line"
+}
+entry_matches "$current" "$other" || {
   echo 'Current boot is not the pinned known slot on this ESP' >&2; exit 1
 }
 [[ -z $(find /boot -mindepth 1 -type l -print -quit) ]] || { echo 'ESP contains a symlink' >&2; exit 1; }
