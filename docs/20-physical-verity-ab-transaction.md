@@ -5,14 +5,15 @@ This is the acceptance contract for moving the
 from a disposable A/B trial to an actual physical release. The
 [own-key VM handoff](../artifacts/physical-service-ab-ownkey-handoff-20261028.md)
 proved separate B and A live boots, A promotion, and recovery to A after
-firmware rejected a signature-corrupted B. It is **not a physical-host A/B
-installation** or a test of a validly signed kernel hang. The original B
-trial uses an older kernel and root generation. The
-[new force-off B candidate](../artifacts/physical-forceoff-b-candidate-store-20261028.md)
-is sealed and passed the full read-only storage gate, but is unsigned and
-unbooted; the older A trial is not a known-good A for this new generation.
-The original B
-service UKI, initrd/state hooks, and
+firmware rejected a signature-corrupted B. The original B trial uses an
+older kernel and root generation. The
+[later force-off A/B VM trial](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)
+separately proved own-key B and A live boots with the Gentoo 7.3 force-off
+kernel, A promotion, and recovery to A after firmware rejected a corrupted
+B signature. Its A was independently signed and booted as the known-good
+default before the damaged B attempt. Neither trial is **a physical-host A/B
+installation** or a test of a validly signed kernel hang.
+The original B service UKI, initrd/state hooks, and
 [B host signer gate](19-physical-service-presign-audit.md) are fixed to
 `@physical-service-B`. The ordinary mode of
 [`uki-abctl.sh`](../scripts/uki-abctl.sh) requires `/` to be the unlocked
@@ -29,7 +30,7 @@ gates passed in the disposable VM before A promotion. The
 [A bootstrap](../artifacts/physical-service-a-initrd-bootstrap-20261028.md)
 and independently signed A and B UKIs have their own pinned manifests and
 postcopy checks. The trial's temporary unlock keyslot was retired after
-the VM run. A changed root generation, validly signed failure recovery,
+the VM run. A future root-content change, validly signed failure recovery,
 application-state rollback and physical hardware still need evidence.
 
 ## Release identities and custody
@@ -92,9 +93,12 @@ preserve the signed opener's refusal to mount the mutable Btrfs store as
 an unchecked root.
 For the later force-off A/B candidate, pass `--forceoff-service-trial` to
 the same live gate. It then requires the new slot-specific manifest SHA-256,
-root hash and `B-20261028` content marker; the earlier A bootstrap pins
-remain available without that flag. The new candidate has not passed a live
-own-key A/B boot gate yet.
+root hash and reviewed content markers; the earlier A bootstrap pins
+remain available without that flag. Both force-off slots passed their own
+live gates in the disposable own-key VM. The
+[run record](../artifacts/physical-forceoff-ab-ownkey-vm-20261028.md)
+also documents A promotion, damaged B rejection, final stopped-media
+inspection and recovery-key rotation.
 
 ## Failure and state boundary
 
