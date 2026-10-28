@@ -129,6 +129,12 @@ the trial file; it is **not** an independent copy of the root data on
 another physical device.
 The **old preboot root snapshot contains only the retired slot 0** and
 must not be treated as a deployable recovery image.
+The retained slot-1 key is binary and cannot be entered through the VM's
+printable serial passphrase helper. To repeat a serial-only boot, create a
+fresh printable test key in owner-only tmpfs, add it to a *writable clone*
+as a temporary LUKS slot using the verified slot-1 key, test both slots,
+then remove that temporary slot after stopping the VM. The final sealed
+recovery snapshot itself must stay read-only.
 
 The orderly shutdown briefly reported that the verified-root store was
 busy, then the final shutdown stage unmounted it and QEMU exited 0.
