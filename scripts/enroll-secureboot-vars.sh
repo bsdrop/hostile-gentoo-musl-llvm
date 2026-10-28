@@ -13,49 +13,47 @@ template_inspection="$(virt-fw-vars --input "$TEMPLATE" --print --verbose 2>&1)"
 if grep -Eq '^name=(PK|KEK|db|dbx|MokList|MokListRT) ' <<<"$template_inspection"; then
   echo 'OVMF template already contains signature lists; use an empty template' >&2; exit 1
 fi
-[[ -d "$KEY_DIR" && -O "$KEY_DIR" ]] || { echo 'Private key directory is missing or not owned by you' >&2; exit 1; }
+[[ -d "$KEY_DIR" && ! -L "$KEY_DIR" && -O "$KEY_DIR" &&
+   $(stat -c %a "$KEY_DIR") == 700 ]] || {
+  echo 'Private key directory must be an owner-only real directory' >&2; exit 1
+}
 for name in PK KEK db; do
-  [[ -s "$KEY_DIR/$name.crt" && -s "$KEY_DIR/$name.key" ]] || { echo "Missing $name key/cert" >&2; exit 1; }
+  for suffix in crt key; do
+    file="$KEY_DIR/$name.$suffix"
+    [[ -f "$file" && ! -L "$file" && -s "$file" && -O "$file" &&
+       $(stat -c %a "$file") == 600 ]] || {
+      echo "Unsafe or missing $name.$suffix" >&2; exit 1
+    }
+  done
 done
-[[ -s "$KEY_DIR/owner-guid" ]] || { echo 'Missing owner GUID' >&2; exit 1; }
-[[ ! -e "$OUTPUT" ]] || { echo "Refusing to replace existing varstore: $OUTPUT" >&2; exit 1; }
+[[ -f "$KEY_DIR/owner-guid" && ! -L "$KEY_DIR/owner-guid" &&
+   -s "$KEY_DIR/owner-guid" && -O "$KEY_DIR/owner-guid" &&
+   $(stat -c %a "$KEY_DIR/owner-guid") == 600 ]] || {
+  echo 'Unsafe or missing owner GUID' >&2; exit 1
+}
+[[ ! -e "$OUTPUT" && ! -L "$OUTPUT" ]] || {
+  echo "Refusing to replace existing varstore: $OUTPUT" >&2; exit 1
+}
 mkdir -p "$RUNTIME"
-[[ -O "$RUNTIME" ]] || { echo "Runtime is not owned by this user: $RUNTIME" >&2; exit 1; }
+[[ -d "$RUNTIME" && ! -L "$RUNTIME" && -O "$RUNTIME" ]] || {
+  echo "Runtime is not a real directory owned by this user: $RUNTIME" >&2; exit 1
+}
 chmod 700 "$RUNTIME"
 [[ "$(dirname "$OUTPUT")" == "$RUNTIME" ]] || { echo 'Varstore output must be directly in the private runtime' >&2; exit 1; }
 guid="$(<"$KEY_DIR/owner-guid")"
 [[ "$guid" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'Malformed owner GUID' >&2; exit 1; }
 tmp="$(mktemp "$OUTPUT.tmp.XXXXXX")"
-extract_dir=''
-trap 'rm -f "$tmp"; [[ -z "$extract_dir" ]] || rm -rf "$extract_dir"' EXIT
+trap 'rm -f "$tmp"' EXIT
 virt-fw-vars --input "$TEMPLATE" \
   --set-pk "$guid" "$KEY_DIR/PK.crt" \
   --add-kek "$guid" "$KEY_DIR/KEK.crt" \
   --add-db "$guid" "$KEY_DIR/db.crt" \
   --no-microsoft --microsoft-kek none --sb --output "$tmp"
 inspection="$(virt-fw-vars --input "$tmp" --print --verbose 2>&1)"
-for expected in 'name=PK ' 'name=KEK ' 'name=db ' 'name=SecureBootEnable ' \
-                'subject CN=Hostile Gentoo VM PK ' 'subject CN=Hostile Gentoo VM KEK ' \
-                'subject CN=Hostile Gentoo VM image signing '; do
-  grep -Fq "$expected" <<<"$inspection" || { echo "Enrollment missing: $expected" >&2; exit 1; }
-done
-grep -Fq 'bool: ON' <<<"$inspection" || { echo 'SecureBootEnable is off' >&2; exit 1; }
-if grep -Eiq 'Microsoft|Windows|Red Hat' <<<"$inspection"; then
-  echo 'Unexpected third-party certificate in varstore' >&2; exit 1
-fi
-extract_dir="$(mktemp -d "$RUNTIME/cert-check.XXXXXX")"
-tmp_abs="$(readlink -f "$tmp")"
-(cd "$extract_dir" && virt-fw-vars --input "$tmp_abs" --extract-certs >/dev/null)
-shopt -s nullglob
-for name in PK KEK db; do
-  certs=("$extract_dir/$name"-*.pem)
-  [[ ${#certs[@]} -eq 1 ]] || { echo "Expected exactly one enrolled $name certificate" >&2; exit 1; }
-  enrolled="$(openssl x509 -in "${certs[0]}" -noout -fingerprint -sha256)"
-  local_cert="$(openssl x509 -in "$KEY_DIR/$name.crt" -noout -fingerprint -sha256)"
-  [[ "$enrolled" == "$local_cert" ]] || { echo "Enrolled $name certificate differs from local key hierarchy" >&2; exit 1; }
-done
-shopt -u nullglob
 chmod 600 "$tmp"
-mv -- "$tmp" "$OUTPUT"
+GENTOO_KEY_DIR="$KEY_DIR" "$SECURE_REPO/scripts/verify-secureboot-vars.sh" "$tmp" >/dev/null
+sync -f "$tmp"
+ln -T -- "$tmp" "$OUTPUT"
+sync -f "$RUNTIME"
 printf 'Enrolled private varstore: %s\n' "$OUTPUT"
 printf '%s\n' "$inspection" | grep -E 'name=(PK|KEK|db|dbx|SecureBootEnable)|subject CN=|bool: ON'

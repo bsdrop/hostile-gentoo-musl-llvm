@@ -123,8 +123,10 @@ source scripts/secure-tool-env.sh
 virt-fw-vars --input qemu-run/secureboot/OVMF_VARS.fd --print --verbose
 ```
 
-The enrollment helper extracts each certificate from its generated varstore and checks its SHA-256
-fingerprint against the corresponding local certificate before publishing the file. Expect exactly
+The enrollment helper runs the varstore verifier on its temporary output
+before publishing it. That verifier extracts each certificate and checks its
+SHA-256 fingerprint against the corresponding local certificate. Certificate
+subject names may use your own organization name. Expect exactly
 one local X.509 certificate each for PK, KEK, and db under their standard UEFI
 GUIDs, `SecureBootEnable: ON`, `CustomMode: off`, and no Microsoft certificate.
 The verifier rejects duplicate or wrong-GUID trust variables. `virt-fw-vars`
