@@ -58,6 +58,8 @@ The refreshed musl VM completed the full-LTO rebuild and booted an own-key signe
 
 A newer physical-only kernel with forced module load and unload disabled passed a [clean Gentoo 7.3 build and independent module gates](artifacts/physical-force-module-off-clean-build-20261028.md), a [direct NVMe/LUKS VM boot](artifacts/physical-force-module-off-nvme-boot-20261028.md), and a [fresh own-key signed UKI boot under OVMF Secure Boot](artifacts/physical-forceoff-ownkey-uki-boot-20261028.md). The own-key trial used a mutable ext4 root; the new kernel has not been published as a verified-root A/B release or booted on physical hardware.
 
+The [new-generation B candidate](artifacts/physical-forceoff-b-candidate-store-20261028.md) passed complete offline dm-verity and signed-module gates. Its first host pre-sign audit rejected an fs-verity read error; a second audit against independently copied, sealed inputs is running. This candidate has no signed B UKI or booted A recovery slot yet.
+
 ## Repo layout
 
 To start a fresh disposable guest, follow [docs/09-reproduce.md](docs/09-reproduce.md). The installer
