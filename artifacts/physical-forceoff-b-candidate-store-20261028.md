@@ -136,8 +136,15 @@ for `modules.tar`.
 The fixed [new host pre-sign gate](../scripts/audit-physical-forceoff-b-host-presign.py)
 checks these pins, both complete 32 GiB data/tree pairs before FUSE review,
 the full file and metadata delta, and both verity pairs again afterward.
-Its first live run failed closed with EIO; **no success report or signed B UKI
-is claimed**.
+Its first live run failed closed with EIO. The replacement-bundle run
+completed with exit code 0 and an empty error log. Its host-retained JSON
+report SHA-256 is
+`c61ecdb11852eae7a8b8fa0011984847263e28befd7d2f0846bfd4e7c185db80`:
+742,199 common entries, the exact one-file `os-release` change, the new
+13-module tree and 47 archive entries, both complete 32 GiB data/tree
+verity pairs before and after the FUSE inspection, and the reviewed new
+data/root hashes. Both temporary FUSE mounts and the reflink inspection
+view were removed. **No B UKI has been signed or booted from this result.**
 The [physical UKI signer](../scripts/build-exported-uki.sh) now requires
 that gate for the new `--physical-forceoff-b-trial` profile and rejects the
 old B manifest pin.
@@ -174,7 +181,7 @@ gate passed, but live B boot remains untested.
 
 ### Unsigned B boot inputs
 
-While the second host audit runs, a disposable strict-Enforcing Gentoo VM
+During the second host audit, a disposable strict-Enforcing Gentoo VM
 built a new-release Btrfs/LUKS base initrd with Dracut 112. It included
 `crypt`, `btrfs`, `selinux` and `rootfs-block`, omitted VM/resume/systemd
 modules, and passed the independent 989-member physical Btrfs initrd gate.
