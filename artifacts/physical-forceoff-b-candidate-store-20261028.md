@@ -215,6 +215,13 @@ PK and KEK private keys were then retired from tmpfs. The db private key
 remains only in owner-only tmpfs until both reviewed UKIs can be signed;
 no UKI has been signed from this hierarchy yet.
 
+Both real six-file exports were passed to the physical UKI signer with this
+db certificate and an intentionally absent audit bundle. B and A each
+passed the new physical kernel configuration, embedded bzImage config and
+complete 1,001-member service initrd checks, then failed closed at the
+missing host audit input. Neither negative control created an output UKI.
+The B and A private negative-control logs remain in ignored runtime storage.
+
 ### Provisional A bootstrap inputs
 
 An A manifest was derived from the same B image/tree identity by changing
