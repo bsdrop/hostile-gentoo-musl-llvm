@@ -131,6 +131,14 @@ armed device: Linux watchdogs normally start when userspace opens
 ([kernel watchdog API](https://docs.kernel.org/watchdog/watchdog-api.html)).
 Measure the target's real watchdog identity and timeout, test one expiry
 with A first in BootOrder, and prove A's full live gate after the reset.
+For a disposable QEMU trial, the read-only
+[`observe-watchdog-reset-vm.py`](../scripts/observe-watchdog-reset-vm.py)
+binds QMP to an exact PID, VM name and disk paths, then requires QEMU's
+`WATCHDOG(reset)` followed by `RESET` with no second reset during the
+observation window. It issues no reset command itself. Start it before
+arming the guest watchdog; authenticate the B and recovered A boots with
+separate live gates. The event sequence is not by itself a guest health
+or physical hardware test.
 An early kernel or LUKS-prompt hang occurs before a userspace daemon can
 arm a watchdog. That case needs an independently proven firmware/BMC or
 operator reset path. If firmware leaves a watchdog running, choose its
