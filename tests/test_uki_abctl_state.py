@@ -12,6 +12,8 @@ SOURCE = Path(__file__).resolve().parents[1] / "scripts/uki-abctl.sh"
 PUBLISH_SOURCE = Path(__file__).resolve().parents[1] / "scripts/publish-uki-slot.sh"
 FUNCTION = re.search(r"^entry_matches\(\) \{\n.*?^\}", SOURCE.read_text(),
                      re.MULTILINE | re.DOTALL)
+ORDER_FUNCTION = re.search(r"^parse_unique_order\(\) \{\n.*?^\}",
+                           SOURCE.read_text(), re.MULTILINE | re.DOTALL)
 PUBLISH_FUNCTION = re.search(r"^entry_matches\(\) \{\n.*?^\}",
                              PUBLISH_SOURCE.read_text(), re.MULTILINE | re.DOTALL)
 FALLBACK = re.search(r"^trial_fallback_ok\(\) \{\n.*?^\}", SOURCE.read_text(),
@@ -25,6 +27,22 @@ ENTRY = f"Boot0007* Gentoo A HD(1,GPT,{GUID},0x800,0x100000)/\\EFI\\Gentoo\\A.ef
 
 
 class UkiAbStateTests(unittest.TestCase):
+    def test_boot_order_ids_are_complete_and_unique(self):
+        self.assertIsNotNone(ORDER_FUNCTION)
+
+        def check(value: str) -> subprocess.CompletedProcess[str]:
+            command = ("set -euo pipefail\n" + ORDER_FUNCTION.group() + "\n"
+                       f"parse_unique_order {shlex.quote(value)}\n"
+                       "printf '%s ' \"${ids[@]}\"\n")
+            return subprocess.run(["bash", "-c", command], capture_output=True,
+                                  text=True, check=False)
+
+        self.assertEqual(check("0004,0005,0006").stdout, "0004 0005 0006 ")
+        for malformed in ("", "0004,0005,0004", "0004,0005,", "0004,,0005",
+                          "0004,ZZZZ", "0004,0005\nBootOrder: 0006"):
+            with self.subTest(malformed=malformed):
+                self.assertNotEqual(check(malformed).returncode, 0)
+
     def test_esp_partuuid_must_be_unique_and_mounted_device(self):
         self.assertIsNotNone(UNIQUE)
         self.assertIsNotNone(PUBLISH_UNIQUE)

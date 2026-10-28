@@ -168,7 +168,17 @@ entry_matches() {
 }
 entry_matches "$known_id" "$known_slot" || { echo 'Known boot entry does not match the pinned ESP slot' >&2; exit 1; }
 entry_matches "$candidate_id" "$candidate_slot" || { echo 'Candidate boot entry does not match the pinned ESP slot' >&2; exit 1; }
-IFS=, read -r -a ids <<< "$order"
+parse_unique_order() {
+  local value=$1 id
+  local -A seen=()
+  [[ $value =~ ^[0-9A-F]{4}(,[0-9A-F]{4})*$ ]] || return 1
+  IFS=, read -r -a ids <<< "$value"
+  for id in "${ids[@]}"; do
+    [[ -z ${seen[$id]+yes} ]] || return 1
+    seen[$id]=1
+  done
+}
+parse_unique_order "$order" || { echo 'BootOrder is malformed or has duplicate entries' >&2; exit 1; }
 known_count=0 candidate_count=0
 for id in "${ids[@]}"; do
   [[ $id != "$known_id" ]] || known_count=$((known_count+1))
