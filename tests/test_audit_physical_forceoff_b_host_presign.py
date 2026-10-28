@@ -1,6 +1,7 @@
 """Fixed force-off B host profile must reject unreviewed audit inputs."""
 
 import importlib.util
+import errno
 import tarfile
 import tempfile
 import unittest
@@ -15,6 +16,14 @@ SPEC.loader.exec_module(MODULE)
 
 
 class ForceoffHostPresignTests(unittest.TestCase):
+    def test_io_error_names_the_unreadable_audit_file(self):
+        with patch.object(MODULE.HOST, "sha256",
+                          side_effect=OSError(errno.EIO, "Input/output error")):
+            with self.assertRaisesRegex(MODULE.ForceoffAuditError,
+                                        "new hash tree is unreadable"):
+                MODULE.require_digest(Path("new.hash"), "0" * 64,
+                                      "new hash tree")
+
     def test_manifest_requires_independent_exact_pin(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "manifest"

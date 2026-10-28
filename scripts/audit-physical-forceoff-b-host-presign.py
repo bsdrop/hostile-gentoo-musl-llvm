@@ -135,19 +135,27 @@ def sealed_bundle(bundle: Path) -> dict[str, Path]:
 
 
 def verify_data(files: dict[str, Path]) -> None:
-    if HOST.sha256(files["modules.tar"]) != MODULE_ARCHIVE_SHA256:
-        raise ForceoffAuditError("module archive differs from independent pin")
+    require_digest(files["modules.tar"], MODULE_ARCHIVE_SHA256, "module archive")
     for which, profile in PROFILES.items():
-        if HOST.sha256(files[f"{which}.hash"]) != profile["tree_sha256"]:
-            raise ForceoffAuditError(f"{which} hash tree differs from independent pin")
-        if HOST.sha256(files[f"{which}.ext4"]) != profile["data_sha256"]:
-            raise ForceoffAuditError(f"{which} complete data differs from independent pin")
+        require_digest(files[f"{which}.hash"], profile["tree_sha256"],
+                       f"{which} hash tree")
+        require_digest(files[f"{which}.ext4"], profile["data_sha256"],
+                       f"{which} complete data")
         HOST.require_success([
             "veritysetup", "--no-superblock", "--format=1", "--hash=sha256",
             "--data-block-size=4096", "--hash-block-size=4096",
             f"--data-blocks={DATA_BLOCKS}", f"--salt={profile['salt']}",
             "verify", str(files[f"{which}.ext4"]),
             str(files[f"{which}.hash"]), profile["root_hash"]], timeout=3600)
+
+
+def require_digest(path: Path, expected: str, label: str) -> None:
+    try:
+        actual = HOST.sha256(path)
+    except OSError as error:
+        raise ForceoffAuditError(f"{label} is unreadable: {error}") from error
+    if actual != expected:
+        raise ForceoffAuditError(f"{label} differs from independent pin")
 
 
 def checked_members(archive: Path) -> list[tarfile.TarInfo]:
@@ -380,9 +388,9 @@ def audit(args: argparse.Namespace) -> dict:
     verify_data(files)
     count = inspect_roots(files, args.fuse2fs, environment)
     if ({name: HOST.measure_file(args.fsverity, files[name], environment)
-         for name in FSVERITY_MEASUREMENTS} != measurements or
-            HOST.sha256(files["modules.tar"]) != MODULE_ARCHIVE_SHA256):
+         for name in FSVERITY_MEASUREMENTS} != measurements):
         raise ForceoffAuditError("fs-verity file or module archive changed during audit")
+    require_digest(files["modules.tar"], MODULE_ARCHIVE_SHA256, "module archive")
     sealed_bundle(bundle)
     return {"result": "host-forceoff-b-presign-gate", "common_entries": count,
             "module_entries": 47, "changed_files": ["usr/lib/os-release"],
