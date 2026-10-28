@@ -610,11 +610,21 @@ key outside the guest root.
 
 The helper refuses wrong hashes, wrong ESP PARTUUID or boot paths, insecure
 boot flags, inactive LUKS, or a wrong current slot before a trial or
-promotion. UEFI BootNext is consumed after one attempt; a rejected modified
+promotion. The helper binds each Boot#### entry to the ESP's sysfs partition
+number and LBA geometry, rejects duplicate or ambiguous entries, and
+requires the removable fallback UKI to match the known-good image before a
+one-shot trial.
+The [2026-10-28 guard record](../artifacts/uki-ab-boot-selection-hardening-20261028.md)
+shows the duplicate-entry, GPT-geometry and fallback negative controls.
+UEFI BootNext is consumed after one attempt; a rejected modified
 B fell through to A, and a valid B returned to A on the next reboot until
 explicitly promoted. Promotion and later rollback were exercised. A boot
 that hangs after firmware handoff still needs a manual or watchdog reset;
 this is not an atomic disk-image update or an anti-rollback mechanism.
+This helper requires `/` to be the unlocked `cryptroot` filesystem. The
+physical dm-verity service instead boots from a verified ext4 mapping and
+currently has only a B UKI; its A/B controller must validate two signed
+manifests and the live verity chain before changing UEFI boot selection.
 The two tested slots have the same kernel release and OS content. The earlier
 kernel update had reused `7.3.0-gentoo-strict` and replaced its module tree;
 therefore that experiment does **not** prove that an older kernel version

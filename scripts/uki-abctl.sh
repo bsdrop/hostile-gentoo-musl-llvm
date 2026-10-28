@@ -13,7 +13,7 @@ action=$1 known_slot=$2 known_id=${3^^} candidate_id=${4^^} a_sha=$5 b_sha=$6
 [[ $known_slot == A || $known_slot == B ]] || usage
 [[ $known_id =~ ^[0-9A-F]{4}$ && $candidate_id =~ ^[0-9A-F]{4}$ && $known_id != "$candidate_id" ]] || usage
 [[ $a_sha =~ ^[0-9a-f]{64}$ && $b_sha =~ ^[0-9a-f]{64}$ && $a_sha != "$b_sha" ]] || usage
-for tool in efibootmgr findmnt blkid cryptsetup sha256sum od stat getenforce; do
+for tool in efibootmgr findmnt blkid cryptsetup sha256sum od stat getenforce lsblk; do
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 
@@ -33,6 +33,47 @@ cryptsetup status cryptroot >/dev/null || { echo 'cryptroot is not active' >&2; 
 esp_device=$(findmnt -no SOURCE /boot)
 esp_guid=$(blkid -s PARTUUID -o value "$esp_device")
 [[ $esp_guid =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'ESP PARTUUID is unavailable' >&2; exit 1; }
+esp_devnum=$(lsblk --nodeps --noheadings --raw --output MAJ:MIN "$esp_device")
+[[ $esp_devnum =~ ^[0-9]+:[0-9]+$ ]] || { echo 'ESP block identity is unavailable' >&2; exit 1; }
+unique_esp_partuuid() {
+  local sys_root=$1 guid=$2 device=$3 uevent field count=0 found=''
+  for uevent in "$sys_root"/class/block/*/uevent; do
+    [[ -r $uevent ]] || continue
+    while IFS= read -r field; do
+      [[ ${field,,} != "partuuid=${guid,,}" ]] || {
+        count=$((count + 1))
+        read -r found < "${uevent%/uevent}/dev" || return 1
+      }
+    done < "$uevent"
+  done
+  [[ $count -eq 1 && $found == "$device" ]]
+}
+unique_esp_partuuid /sys "$esp_guid" "$esp_devnum" || {
+  echo 'ESP PARTUUID is duplicated or belongs to another partition' >&2; exit 1
+}
+esp_sys=$(readlink -f "/sys/dev/block/$esp_devnum")
+# Linux sysfs start/size use 512-byte sectors; UEFI HD() uses logical LBAs.
+[[ -r $esp_sys/partition && -r $esp_sys/start && -r $esp_sys/size &&
+   -r $esp_sys/../queue/logical_block_size ]] || {
+  echo 'ESP partition geometry is unavailable' >&2; exit 1
+}
+read -r esp_part_no < "$esp_sys/partition"
+read -r esp_start_sectors < "$esp_sys/start"
+read -r esp_size_sectors < "$esp_sys/size"
+read -r esp_logical < "$esp_sys/../queue/logical_block_size"
+[[ $esp_part_no =~ ^[1-9][0-9]*$ && $esp_start_sectors =~ ^[1-9][0-9]*$ &&
+   $esp_size_sectors =~ ^[1-9][0-9]*$ && $esp_logical =~ ^[1-9][0-9]*$ ]] || {
+  echo 'ESP partition geometry is malformed' >&2; exit 1
+}
+(( esp_logical >= 512 && esp_logical % 512 == 0 &&
+   esp_start_sectors * 512 % esp_logical == 0 &&
+   esp_size_sectors * 512 % esp_logical == 0 )) || {
+  echo 'ESP partition geometry is not LBA aligned' >&2; exit 1
+}
+esp_start_lba=$((esp_start_sectors * 512 / esp_logical))
+esp_size_lba=$((esp_size_sectors * 512 / esp_logical))
+printf -v esp_start_hex '0x%x' "$esp_start_lba"
+printf -v esp_size_hex '0x%x' "$esp_size_lba"
 
 for slot in A B; do
   file="/boot/EFI/Gentoo/$slot.efi"
@@ -54,6 +95,15 @@ fallback_sha=$(sha256sum "$fallback" | cut -d' ' -f1)
 [[ $fallback_sha == "$a_sha" || $fallback_sha == "$b_sha" ]] || {
   echo 'Fallback UKI does not match either pinned slot' >&2; exit 1
 }
+known_sha=$a_sha
+[[ $known_slot != B ]] || known_sha=$b_sha
+trial_fallback_ok() {
+  [[ $1 != trial || $2 == "$3" ]]
+}
+if ! trial_fallback_ok "$action" "$fallback_sha" "$known_sha"; then
+  echo 'One-shot trial requires the fallback UKI to match the known slot' >&2
+  exit 1
+fi
 
 candidate_slot=A
 [[ $known_slot == A ]] && candidate_slot=B
@@ -65,9 +115,15 @@ order=$(sed -n 's/^BootOrder: \([0-9A-Fa-f,]*\)$/\U\1/p' <<< "$state")
 
 entry_matches() {
   local id=$1 slot=$2 line
-  line=$(grep -E "^Boot${id}\\*?[[:space:]]" <<< "$state" || true)
+  local -a matches=()
+  mapfile -t matches < <(grep -E "^Boot${id}\\*?[[:space:]]" <<< "$state" || true)
+  [[ ${#matches[@]} -eq 1 ]] || { echo "Boot$id is missing or duplicated" >&2; return 1; }
+  line=${matches[0]}
   [[ $line == "Boot${id}"\** ]] || { echo "Boot$id is not active" >&2; return 1; }
-  grep -Eiq "HD\\([0-9]+,GPT,${esp_guid},[^)]*\\)/\\\\EFI\\\\Gentoo\\\\${slot}\\.efi$" <<< "$line"
+  [[ $(grep -oE 'HD\(' <<< "$line" | wc -l) -eq 1 ]] || {
+    echo "Boot$id has an ambiguous device path" >&2; return 1
+  }
+  grep -Eiq "HD\\(${esp_part_no},GPT,${esp_guid},(0x0*${esp_start_hex#0x}|0*${esp_start_lba}),(0x0*${esp_size_hex#0x}|0*${esp_size_lba})\\)/\\\\EFI\\\\Gentoo\\\\${slot}\\.efi$" <<< "$line"
 }
 entry_matches "$known_id" "$known_slot" || { echo 'Known boot entry does not match the pinned ESP slot' >&2; exit 1; }
 entry_matches "$candidate_id" "$candidate_slot" || { echo 'Candidate boot entry does not match the pinned ESP slot' >&2; exit 1; }
