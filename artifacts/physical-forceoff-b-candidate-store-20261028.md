@@ -147,7 +147,7 @@ old B manifest pin.
 The first sealed host bundle's `new.hash` returned EIO during the host gate.
 The original external candidate's fs-verity-enabled `root.hash` later did
 the same. Both files' fs-verity-free reflink copies read completely and had
-the pinned SHA-256 `e66c84ce...ff1bc`; Btrfs device error counters remained
+the pinned tree SHA-256 listed above; Btrfs device error counters remained
 zero. This points to the fs-verity read path, but does **not** establish the
 kernel root cause. The first bundle and candidate are retained as failed
 evidence and must not be used for signing or boot preparation.
@@ -171,3 +171,49 @@ pre-sign run is now active against this replacement bundle. Its result is
 pending. The encrypted B service store contains its own separately copied
 hash file, without fs-verity; its prior full read-only LUKS/Btrfs candidate
 gate passed, but live B boot remains untested.
+
+### Unsigned B boot inputs
+
+While the second host audit runs, a disposable strict-Enforcing Gentoo VM
+built a new-release Btrfs/LUKS base initrd with Dracut 112. It included
+`crypt`, `btrfs`, `selinux` and `rootfs-block`, omitted VM/resume/systemd
+modules, and passed the independent 989-member physical Btrfs initrd gate.
+Its SHA-256 is
+`f754c35114e8c785d50f1c5619b47c3da17a455317d473848321f3398b97d187`.
+The guest audit was enabled with zero lost records and no recent AVC; its
+private build log had no warning/error/failure match. The guest shut down
+normally after exporting the public initrd bytes.
+
+The pinned older tool archive
+`9d59a72448a49ce3534a5419054f625ed8268df96f25a941929cabac4a205d07`
+was used only to derive four reviewed binaries and the fixed physical
+verity/state hooks. The resulting **unsigned** B service initrd has SHA-256
+`44f7bef321924dca9bb6ff7423dc1aaffb3ad094f0618af66ab78258892ee257`,
+expanded archive SHA-256
+`24f3819007a9b9e65a371578af1ff6543b67f8c567cd14bd95cbf1037bc75c17`
+and 1,001 members. `verify-physical-initrd.py` accepted its B manifest,
+LUKS/store/ext4 UUIDs, root hash, selected hooks and full archive.
+
+The private six-file UKI export has SHA256SUMS digest
+`bdc9460c5d88e7e969992b2ab8615fdd7a5a851e9d99ecaf07a472247670e35a`.
+It binds the clean physical kernel SHA-256
+`e9a5fb2a224bfb627e311804984f750f9c286287199ab37cce19306bfca8484e`,
+the B service initrd, exact signed storage command line, candidate
+`os-release`, kernel config and release. It is a prepared input, **not a
+signed UKI or boot result**.
+
+### Provisional A bootstrap inputs
+
+An A manifest was derived from the same B image/tree identity by changing
+only `slot=A` and `subvolume=@physical-service-A`. Its SHA-256 is
+`8bebe206b93fa50d011fb718daf29afc887dcf580fd31463aa8850b866941d28`.
+The A-specific initrd, derived from the same 989-member base and pinned
+tool archive, has SHA-256
+`a76509d13178ebf85c8b2640f5bb35879c62437c435012083bc69bc011445b8d`
+and 1,001 members. The complete A bootstrap initrd gate accepted its own
+manifest, storage UUIDs and the same verity root hash. The six-file
+**unsigned** A export SHA256SUMS digest is
+`31d7a733fe0d065ff473ceea44305e640fd0b0a26c120e9c914a88f6caf2a1c7`.
+The encrypted store does not yet contain a new A subvolume, and no A UKI
+has been signed or booted. This is preparation for establishing a genuinely
+booted known-good A, not evidence that recovery already works.
