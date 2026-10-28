@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +83,35 @@ class SignedUkiPolicyTests(unittest.TestCase):
                                verity_slot="A", verity_image_uuid=ROOT_UUID)
         with self.assertRaisesRegex(MODULE.UkiError, "independent A slot and manifest pin"):
             MODULE.verify(args)
+
+    def test_forceoff_postcopy_profiles_bind_distinct_manifest_pins(self):
+        cases = (
+            ("physical_forceoff_a_bootstrap", "A", MODULE.FORCEOFF_A_MANIFEST_SHA256,
+             MODULE.ORIGINAL_A_MANIFEST_SHA256, "independent A slot and manifest pin"),
+            ("physical_forceoff_b_trial", "B", MODULE.FORCEOFF_B_MANIFEST_SHA256,
+             MODULE.FORCEOFF_A_MANIFEST_SHA256, "independent B slot and manifest pin"),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "unsigned.efi"
+            for flag, slot, good_pin, wrong_pin, error in cases:
+                args = SimpleNamespace(
+                    cert_sha256="1" * 64, uki_sha256="2" * 64,
+                    cert_der_sha256="3" * 64, kernel_sha256="4" * 64,
+                    initrd_sha256="5" * 64,
+                    verity_manifest=Path(temporary) / "missing.manifest",
+                    verity_manifest_sha256=wrong_pin, verity_slot=slot,
+                    verity_image_uuid=ROOT_UUID,
+                    uki=missing, cert=missing, kernel=missing, config=missing,
+                    initrd=missing, cmdline=missing, os_release=missing,
+                    uname_file=missing, **{flag: True})
+                with self.subTest(flag=flag, case="wrong pin"), self.assertRaisesRegex(
+                        MODULE.UkiError, error):
+                    MODULE.verify(args)
+                args.verity_manifest_sha256 = good_pin
+                with self.subTest(flag=flag, case="correct pin"), mock.patch.object(
+                        MODULE.shutil, "which", return_value="/mock/sbverify"), self.assertRaises(
+                        FileNotFoundError):
+                    MODULE.verify(args)
 
     def test_recovery_or_selinux_bypass_is_rejected(self):
         for suffix in (" rw", " rd.break=pre-mount", " enforcing=00",

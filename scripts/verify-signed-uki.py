@@ -33,6 +33,9 @@ SINGLE_PEM = re.compile(r"\s*-----BEGIN CERTIFICATE-----\s+([A-Za-z0-9+/=\s]+)"
 RELEASE = re.compile(rb"[A-Za-z0-9._+-]+-strict\n?\Z")
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 ROOT_SUBVOL = re.compile(r"@[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+ORIGINAL_A_MANIFEST_SHA256 = "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3"
+FORCEOFF_A_MANIFEST_SHA256 = "8bebe206b93fa50d011fb718daf29afc887dcf580fd31463aa8850b866941d28"
+FORCEOFF_B_MANIFEST_SHA256 = "586b20801493c61818184c535f21f03184feed33751051e0b0060d76d12ce240"
 
 
 class UkiError(Exception):
@@ -194,8 +197,12 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
     if initrd_pin is not None and not HEX.fullmatch(initrd_pin):
         raise UkiError("independent initrd pin must be 64 lowercase SHA-256 hex digits")
     physical_verity_probe = getattr(args, "physical_verity_probe", False)
-    physical_verity_service_trial = getattr(args, "physical_verity_service_trial", False)
-    physical_verity_a_bootstrap = getattr(args, "physical_verity_service_a_bootstrap", False)
+    forceoff_b = getattr(args, "physical_forceoff_b_trial", False)
+    forceoff_a = getattr(args, "physical_forceoff_a_bootstrap", False)
+    physical_verity_service_trial = (getattr(args, "physical_verity_service_trial", False) or
+                                     forceoff_b)
+    physical_verity_a_bootstrap = (getattr(args, "physical_verity_service_a_bootstrap", False) or
+                                   forceoff_a)
     physical_verity = (physical_verity_probe or physical_verity_service_trial or
                        physical_verity_a_bootstrap)
     manifest_args = ("verity_manifest", "verity_manifest_sha256", "verity_slot",
@@ -209,8 +216,12 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
             raise UkiError("physical verity requires independent payload, cert and manifest pins")
         if physical_verity_a_bootstrap and (
                 args.verity_slot != "A" or args.verity_manifest_sha256 !=
-                "ba5145e7b5d3a23897a998aabdae3fd21ac6969dac6a3715029bcb9e010912b3"):
+                (FORCEOFF_A_MANIFEST_SHA256 if forceoff_a else
+                 ORIGINAL_A_MANIFEST_SHA256)):
             raise UkiError("physical A bootstrap requires its independent A slot and manifest pin")
+        if forceoff_b and (args.verity_slot != "B" or
+                           args.verity_manifest_sha256 != FORCEOFF_B_MANIFEST_SHA256):
+            raise UkiError("force-off B requires its independent B slot and manifest pin")
     elif any(getattr(args, name, None) is not None for name in manifest_args):
         raise UkiError("physical verity manifest options require the physical probe profile")
     if shutil.which("sbverify") is None:
@@ -361,6 +372,10 @@ def main() -> int:
                        help="physical-file-v1 B root with reviewed encrypted writable state")
     trial.add_argument("--physical-verity-service-a-bootstrap", action="store_true",
                        help="fixed physical A recovery bootstrap with identical reviewed B data")
+    trial.add_argument("--physical-forceoff-b-trial", action="store_true",
+                       help="force-off physical B with its independently pinned manifest")
+    trial.add_argument("--physical-forceoff-a-bootstrap", action="store_true",
+                       help="force-off physical A with its independently pinned manifest")
     parser.add_argument("--verity-manifest", type=Path)
     parser.add_argument("--verity-manifest-sha256")
     parser.add_argument("--verity-slot")

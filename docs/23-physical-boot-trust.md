@@ -164,7 +164,18 @@ enrollment. Use it only for normal UKIs; the signed rescue image deliberately
 has a different command-line policy. A
 [PAMD4 trial](../artifacts/signed-uki-postcopy-gate-20261027.md) exercised
 the verifier on an existing signed VM image.
-Before setting BootNext for a physical root slot, the read-only
+For the newer `physical-file-v1` force-off A/B trial, use
+`--physical-forceoff-a-bootstrap` or `--physical-forceoff-b-trial` with
+`--verity-manifest`, its independent `--verity-manifest-sha256`,
+`--verity-slot`, and `--verity-image-uuid`. Those flags require the reviewed
+slot-specific manifest hash. Pass `--root-fs ext4` for the mounted verified
+image; `--root-uuid` is the encrypted Btrfs image store's UUID from the UKI
+command line, while `--verity-image-uuid` is the ext4 image's UUID. Run the
+same gate on the signed host output and the exact bytes copied to the ESP.
+
+Before setting BootNext for a physical root slot, run the read-only release
+pair gate below.
+
 ### Offline release-pair binding
 
 [`verify-release-pair.py`](../scripts/verify-release-pair.py) can run the signed UKI
