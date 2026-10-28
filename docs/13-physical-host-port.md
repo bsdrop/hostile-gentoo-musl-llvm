@@ -398,6 +398,12 @@ has **not** passed a rebuilt-kernel or boot gate and must not be credited to
 the current A/B trial. Archived resolved configs are retained byte-for-byte;
 the repository check confirms that the new gate rejects them for this exact
 reason. Check the next resolved `.config` before signing it.
+A separate [incremental Gentoo 7.3 build](../artifacts/physical-force-module-off-incremental-build-20261028.md)
+now resolves both forced operations to `n`, compiles a distinct physical-only
+`bzImage` and 13 signed modules, and passes the independent embedded-config,
+module, PCI-alias and firmware gates. It reused prior build objects and has
+not booted. A clean build and then a signed A/B release are still separate
+acceptance steps.
 The optional
 [`physical-amd-r8169-vendors.fragment`](../config/hardware/physical-amd-r8169-vendors.fragment)
 requests the 70 other Ethernet vendor menus found enabled in the PAMD2
