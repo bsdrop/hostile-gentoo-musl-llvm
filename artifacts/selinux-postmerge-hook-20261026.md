@@ -261,3 +261,24 @@ The destination's first and last MiB retained SHA-256
 through the positive and both negative runs. None ran `--wipe`. This proves
 the common preflight rejects these saved-file defects; it does not replace
 the earlier running-source check or prove a new encrypted boot.
+
+## 2026-10-29 root key label boundary
+
+In a 2-vCPU disposable reflink of the historical plain musl VM, a full
+`matchpathcon -V` pass over `/root`, `/home` and `/var/log/audit` checked
+**188** paths and found zero mismatches. The root SSH login's `/root` and
+`.ssh` directories were root-owned `0700`; its `authorized_keys` was
+root-owned `0600` and labeled `sysadm_u:object_r:ssh_home_t`. The home
+boundary helper now checks the ownership, modes and policy contexts of
+these three root key paths too.
+
+The current helper passed on the clone. Deliberately changing only
+`/root/.ssh/authorized_keys` to `default_t` made it exit 1. The same
+already-open SSH session restored the label, and a new root SSH connection
+verified all three paths again. After correcting the historical installed
+label drift in the clone, the current complete plain verifier reported zero
+failed checks. A separate own-key Secure Boot/LUKS2 clone booted
+strict/Enforcing with audit `lost=0`; it had the same root key ownership,
+modes and expected labels, and the current complete secure verifier also
+reported zero failures. Both clones were shut down and deleted; neither
+original source image was modified.

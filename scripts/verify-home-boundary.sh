@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Audit the single-user home boundary on an enforcing strict-policy guest.
+# Audit root SSH custody and the single-user home boundary under strict policy.
 set -euo pipefail
 [[ $EUID -eq 0 && $(getenforce) == Enforcing ]] || {
   echo 'Expected root on an enforcing SELinux system' >&2; exit 1
 }
 sestatus | grep -Eq 'Loaded policy name:[[:space:]]+strict$'
+[[ ! -L /root && ! -L /root/.ssh && ! -L /root/.ssh/authorized_keys ]]
+[[ $(stat -c '%a %u:%g' /root) == '700 0:0' ]]
+[[ $(stat -c '%a %u:%g' /root/.ssh) == '700 0:0' ]]
+[[ $(stat -c '%a %u:%g' /root/.ssh/authorized_keys) == '600 0:0' ]]
+matchpathcon -V /root /root/.ssh /root/.ssh/authorized_keys >/dev/null
 [[ ! -L /home && ! -L /home/desktop && ! -L /home/desktop/.ssh ]]
 [[ $(stat -c '%a %u:%g %C' /home) == \
    '711 0:0 system_u:object_r:home_root_t' ]]

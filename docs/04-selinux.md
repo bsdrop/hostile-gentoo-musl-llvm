@@ -257,6 +257,11 @@ describes label-specific access instead of a broad home-directory allow.
 On the strict/Enforcing guest, `/home` was root-owned `0711` with `home_root_t`;
 `/home/desktop` was desktop-owned `0700` with `user_home_dir_t`; and its `.ssh`
 directory was `0700` with `ssh_home_t`. `matchpathcon -V` accepted all three.
+The root login's `/root` and `.ssh` directories were root-owned `0700`, and
+`/root/.ssh/authorized_keys` was root-owned `0600`; their labels also matched
+strict policy. The current home-boundary helper checks these root key paths
+as well as the desktop paths. A [disposable negative trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-root-key-label-boundary)
+changed only the root key's SELinux type and made the helper fail.
 The ordinary login mapping was `user_u`, root was `sysadm_u`, and an SSH login
 as desktop actually reached `user_u:user_r:user_t`. That session read its own
 home but could not read root's SSH key. The `httpd_enable_homedirs` and
