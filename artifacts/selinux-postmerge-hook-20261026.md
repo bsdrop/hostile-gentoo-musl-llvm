@@ -192,3 +192,38 @@ helper through pinned SSH to private guest `/run`; the full check still
 passed without installing the helper persistently, and the temporary files
 were removed. The originals were not modified. These counts describe the
 recorded images, not a fresh install on a later Gentoo tree.
+
+## 2026-10-29 source reconciliation helper
+
+The [source helper](../scripts/reconcile-installed-selinux-labels.sh) now
+checks the loaded strict/enforcing policy, rejects `portage_tmp_t`, and
+compares every installed path under `/etc`, `/usr` and `/opt` with
+`matchpathcon -V`. Its `--apply` mode runs `restorecon -RF` on those roots
+before checking. The LUKS source-preparation script calls that mode after
+kernel installation and GRUB refresh, before declaring the source ready.
+
+On another 2-vCPU reflink of the same historical plain source, the exact
+current helper was streamed over pinned SSH. These were the commands from
+the host repository root:
+
+```sh
+scripts/gssh 'bash -s -- --check' < scripts/reconcile-installed-selinux-labels.sh
+scripts/gssh 'bash -s -- --apply' < scripts/reconcile-installed-selinux-labels.sh
+```
+
+The first command exited 1 and named `/etc/init.d/dmcrypt` as a path still
+labeled `portage_tmp_t`. The second exited 0, cleared all 902 temporary
+labels and the 150 other mismatches recorded above, and reported that the
+installed roots matched strict policy. A subsequent `--check` and the
+current plain-guest verifier both passed with zero failed checks. After
+deliberately changing `/etc/profile.env` to the wrong non-temporary `etc_t`,
+`--check` exited 1 and named its expected `etc_runtime_t`; `--apply`
+restored it. Reboot preserved strict/Enforcing, audit `lost=0`, and a
+zero-failure current verifier result.
+
+We also tried `prepare-luks-source.sh --finalize-installed` in that clone.
+It stopped at its existing kernel-config gate (`CONFIG_NF_TABLES=y` missing
+from this historical build), before the new final relabel call. The
+standalone helper's live result **does not** prove that complete kernel
+finalization succeeded. No kernel rebuild or LUKS migration was run in this
+trial. The original source disk remained unchanged.

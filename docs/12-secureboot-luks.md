@@ -157,19 +157,29 @@ building the final `-strict` kernel. Build a kernel using
 `sys-fs/cryptsetup` and `sys-kernel/dracut` in that source guest. Dracut must produce a
 non-systemd initramfs for the exact installed kernel release.
 `scripts/prepare-luks-source.sh` performs the package merge, fragment merge, config assertions,
-kernel build, module install, PKCS#7 signature verification for every installed `.ko`, and GRUB
-refresh in the completed source guest. Copy the helper and
-`scripts/verify-module-signatures.py` together to `/root/`, then copy the base, hardened, crypto,
+kernel build, module install, PKCS#7 signature verification for every installed `.ko`, GRUB
+refresh, and a final installed-path SELinux relabel and policy-context check in
+the completed source guest. Copy it with `scripts/verify-module-signatures.py`
+and `scripts/reconcile-installed-selinux-labels.sh` together to `/root/`, then copy the base, hardened, crypto,
 and enforcing fragments to `/root/`. The verifier extracts each module's detached signature and
 checks it against the kernel build certificate with OpenSSL. It does not rely on `modinfo -F signer`,
 which was empty for valid Gentoo-built modules in the refreshed VM. If the kernel and modules were
 installed but a later verification step failed, run `prepare-luks-source.sh --finalize-installed`
 after correcting that step; it checks the current and installed configs, verifies all modules,
-refreshes GRUB, and removes the generated private signing key without rebuilding the kernel.
+refreshes GRUB, removes the generated private signing key, and runs the same
+label reconciliation without rebuilding the kernel.
 The helper requires a
 booted strict/enforcing guest, then starts from `defconfig` and merges all four
 fragments. It builds the first `-strict` kernel; that kernel cannot be a
 precondition for this step.
+For an older already-booted source, the [separate label helper](../scripts/reconcile-installed-selinux-labels.sh)
+can be run as root with `--check` and then `--apply` after reviewing the
+reported paths. A [2-vCPU clone test](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-source-reconciliation-helper)
+repaired the known 902 temporary labels and 150 other policy mismatches;
+reboot and rerun the current verifier before migration. That old clone's
+`--finalize-installed` run stopped on a missing `CONFIG_NF_TABLES=y` before
+reaching the newly added final relabel call, so this record does not claim a
+complete kernel-preparation rerun.
 Its individual commands can also be run by hand. After this rebuild, the
 source guest was rebooted and the final kernel was checked **before** it was
 powered off for migration. For an existing source image, run the **current

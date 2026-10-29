@@ -34,6 +34,10 @@ fi
 [[ -f "$HELPER_DIR/verify-module-signatures.py" ]] || {
   echo 'Copy verify-module-signatures.py beside this helper' >&2; exit 1
 }
+[[ -f "$HELPER_DIR/reconcile-installed-selinux-labels.sh" &&
+   ! -L "$HELPER_DIR/reconcile-installed-selinux-labels.sh" ]] || {
+  echo 'Copy reconcile-installed-selinux-labels.sh beside this helper' >&2; exit 1
+}
 mountpoint -q /boot || { echo '/boot ESP must be mounted' >&2; exit 1; }
 [[ -r /etc/portage/make.conf ]] || { echo 'This is not the configured Gentoo root' >&2; exit 1; }
 grep -qx 'SELINUX=enforcing' /etc/selinux/config &&
@@ -222,5 +226,8 @@ if [[ -s certs/signing_key.x509 ]]; then
 fi
 grub-mkconfig -o /boot/grub/grub.cfg
 rm -f certs/signing_key.pem
+# Package merges, env-update and kernel installation can create files after
+# the last whole-system relabel. Reconcile and verify before source handoff.
+bash "$HELPER_DIR/reconcile-installed-selinux-labels.sh" --apply
 printf 'LUKS-ready kernel installed: %s\n' "$release"
 printf 'Leave the source VM powered off before starting scripts/launch-migration.sh.\n'

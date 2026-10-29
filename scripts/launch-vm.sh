@@ -86,6 +86,7 @@ cp "$REPO/scripts/install.sh" "$REPO/scripts/verify-guest.sh" \
    "$REPO/scripts/verify-vm-firewall.sh" "$REPO/scripts/prune-openrc-surface.sh" \
    "$REPO/scripts/start-desktop.sh" "$REPO/scripts/prepare-luks-source.sh" \
    "$REPO/scripts/verify-module-signatures.py" \
+   "$REPO/scripts/reconcile-installed-selinux-labels.sh" \
    "$REPO/scripts/reconcile-pam.sh" "$SHARE_DIR/scripts/"
 cp --reflink=auto "$STAGE3_HOST" "$SHARE_DIR/$(basename "$STAGE3_HOST")"
 if [[ -f "$RUNTIME/authorized_keys" ]]; then

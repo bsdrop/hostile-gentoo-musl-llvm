@@ -229,6 +229,10 @@ found 150 more mislabeled installed paths; the current wrapper also checks
 these. The wrapper sends the current verifier and home-boundary helper to a
 private `/run` directory and removes them afterward; it does not rely on the
 guest's installed copies. Review any new failures on an older image.
+The [tested repair helper](../scripts/reconcile-installed-selinux-labels.sh)
+has explicit `--check` and `--apply` modes for an already booted
+strict/Enforcing source; reboot and run the current wrapper again after
+repairing a clone.
 
 ## 5. Snapshot
 

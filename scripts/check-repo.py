@@ -74,6 +74,7 @@ SHELL_FILES = [
     "scripts/verify-vm-module-policy.sh",
     "scripts/prune-openrc-surface.sh",
     "scripts/prepare-luks-source.sh",
+    "scripts/reconcile-installed-selinux-labels.sh",
     "scripts/enable-live-ssh.sh",
     "scripts/build-secure-initrd.sh",
     "scripts/verify-recovery-stream-initrd.sh",

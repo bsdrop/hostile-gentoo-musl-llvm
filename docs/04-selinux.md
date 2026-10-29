@@ -146,6 +146,9 @@ clone and rebooting made the then-current temporary-label verifier pass. A
 [later full-context sweep](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
 found 150 other mismatches on that historical plain source. After targeted
 `restorecon`, the full check passed; the encrypted image had zero mismatches.
+The source-preparation script now finishes with an explicit relabel and full
+policy-context check; the same [standalone helper](../scripts/reconcile-installed-selinux-labels.sh)
+was tested on an older booted source clone with `--check` and `--apply`.
 The same record includes the earlier direct hook test and real Portage remerge.
 Do not add an allow rule from `udev_t` to `portage_tmp_t` to hide an install
 labeling error.
