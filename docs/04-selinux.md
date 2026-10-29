@@ -392,6 +392,13 @@ tar -C config/selinux -cf - desktop_runtime.te install-desktop-runtime.sh |
 The helper refuses a conflicting local file-context rule. Reboot and run
 the current plain or secure verifier afterward; the original VM images were
 not changed by the trial.
+It also checks the actual type of every `.conf` file after relabeling.
+In a later disposable strict/Enforcing clone, a newer overlapping local
+rule that mapped the profile back to `etc_t` made the helper fail, as did a
+`.conf` symlink. Removing each trial rule and rerunning the helper passed;
+the current plain verifier then passed after a reboot and correction of
+the clone's older installed-file labels. See the
+[negative-test record](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-wireplumber-label-check-follow-up).
 
 An enforcing Portage update also found that `portage_t` lacked procfs mount
 and local resolver bind permissions. The small reviewed

@@ -72,6 +72,11 @@ audit inputs until the process using them finishes. The dated reports preserve
 hashes and outcomes, but private qcow2 and raw audit inputs are not committed;
 some old audit payloads have been deleted, so their exact old gates require
 recreated inputs to rerun.
+On 2026-10-29, 32 idle ignored audit/probe and older VM-clone directories were
+removed after process, mount and QCOW backing checks. The canonical plain and
+encrypted images passed `qemu-img check` afterward. Three signed keyed backup
+bundles remain as read-only Btrfs subvolumes; removing their ordinary reflink
+copies did not reclaim the displayed size of those sealed bundles.
 
 ## Document groups
 

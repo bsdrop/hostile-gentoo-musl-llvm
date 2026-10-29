@@ -85,8 +85,10 @@ home_boundary() {
 wireplumber_map_scope() {
   local conf=/etc/wireplumber/wireplumber.conf.d/gentoo-sound-server-enable-audio-bluetooth.conf
   local old_map new_map
+  local label
+  label=$(stat -c %C "$conf") || return 1
   [[ -f "$conf" && ! -L "$conf" &&
-     $(stat -c %C "$conf") == *:gentooshit_wireplumber_conf_t ]] || return 1
+     $label =~ ^[^:]+:[^:]+:gentooshit_wireplumber_conf_t(:.*)?$ ]] || return 1
   matchpathcon -V "$conf" >/dev/null || return 1
   old_map=$(sesearch -A -s wireplumber_t -t etc_t -c file -p map) || return 1
   new_map=$(sesearch -A -s wireplumber_t -t gentooshit_wireplumber_conf_t -c file -p map) || return 1

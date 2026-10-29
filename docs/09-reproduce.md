@@ -48,7 +48,7 @@ two suitable physical cores for that host. `GENTOO_CPUS` controls the virtual CP
 count; the `taskset` mask limits where all QEMU threads can run. The 2026-10-25
 validation VM was initially restricted to one host logical CPU, then raised to
 two distinct physical cores while its LLVM rebuild remained active.
-All five launchers now reject `GENTOO_CPUS` outside 1–2, and `install.sh`
+The VM launchers reject `GENTOO_CPUS` outside 1–2, and `install.sh`
 and `prepare-luks-source.sh` reject kernel job counts outside 1–2. The
 launcher itself confines QEMU threads to at most two host CPUs. Set
 `GENTOO_HOST_CPUSET` or use `taskset` when you need specific cores on a shared host.
@@ -60,7 +60,7 @@ The cap slows package builds substantially and keeps the rest of a shared host
 available. Apply the same prefix to `launch-disk.sh`, `launch-migration.sh`, and
 `launch-secure-disk.sh` during later stages on that host.
 
-The four project QEMU launchers use Virtio 1 PCI devices explicitly. The
+The installation and migration QEMU launchers use Virtio 1 PCI devices explicitly. The
 final static VM kernel sets `CONFIG_VIRTIO_PCI_LEGACY=n`; the old implicit
 `-drive if=virtio` device cannot boot it. If QEMU rejects `disable-legacy=on`,
 update the host QEMU before using that kernel. The installed and Secure Boot

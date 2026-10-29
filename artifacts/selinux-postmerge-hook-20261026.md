@@ -352,3 +352,26 @@ interval again had no denial targeting the new type. Both disposable images
 were shut down and deleted after `qemu-img check`; original plain and
 encrypted images remain at the earlier policy. A new full install, package
 remerge and physical audio device were not tested in this trial.
+
+## 2026-10-29 WirePlumber label-check follow-up
+
+A later 2-vCPU clone of the unchanged plain source booted strict/Enforcing.
+Its WirePlumber profile began as `etc_t`. The first revision of the new
+all-configuration check incorrectly required a four-field SELinux context;
+this strict policy's `stat -c %C` returned the valid three-field
+`system_u:object_r:gentooshit_wireplumber_conf_t`. After the check accepted
+either a three-field context or one with a range, two installer runs passed.
+
+We then added a newer overlapping local file-context rule for
+`/etc/wireplumber/wireplumber.conf.d/.*` with type `etc_t`. `restorecon`
+made the profile `etc_t`; the installer rejected it with exit 123 instead
+of reporting success. Removing that rule and rerunning the installer restored
+the dedicated type. A `.conf` symlink also caused exit 123; after removing
+it, the installer passed again. The installed-path labels on this historical
+clone were reconciled separately, and after reboot the current plain verifier
+with `--final-kernel` reported **0 checks failed**, including the dedicated
+WirePlumber scope gate. The guest remained strict/Enforcing with audit
+`enabled=1`, `lost=0`. The clone shut down normally, passed `qemu-img check`
+and was deleted. The canonical source image was not modified. This trial
+did not rerun the fresh permissive-to-enforcing transition or test a
+different Gentoo package tree.

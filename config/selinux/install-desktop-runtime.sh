@@ -18,7 +18,7 @@ policy_dir=$(cd "$(dirname "$0")" && pwd)
 [[ -d /etc/wireplumber && ! -L /etc/wireplumber ]] || {
   echo 'Installed /etc/wireplumber configuration directory is missing' >&2; exit 1
 }
-conf_count=$(find /etc/wireplumber -type f -name '*.conf' -print | wc -l)
+conf_count=$(find /etc/wireplumber -name '*.conf' -print | wc -l)
 ((conf_count > 0)) || { echo 'No WirePlumber .conf file was found' >&2; exit 1; }
 pattern='/etc/wireplumber(/.*)?[.]conf'
 existing=$(semanage fcontext -l -C | awk -v pattern="$pattern" '$1 == pattern { print }')
@@ -38,8 +38,16 @@ if [[ -z "$existing" ]]; then
   semanage fcontext -a -t gentooshit_wireplumber_conf_t "$pattern"
 fi
 restorecon -RF /etc/wireplumber
-find /etc/wireplumber -type f -name '*.conf' -print0 |
-  xargs -0 -r -n64 matchpathcon -V >/dev/null
+find /etc/wireplumber -name '*.conf' -print0 |
+  xargs -0 -r -n1 bash -c '
+    label=$(stat -c %C -- "$1") || exit 1
+    [[ -f $1 && ! -L $1 &&
+       $label =~ ^[^:]+:[^:]+:gentooshit_wireplumber_conf_t(:.*)?$ ]] &&
+      matchpathcon -V -- "$1" >/dev/null || {
+        echo "WirePlumber configuration is not a real file with the reviewed SELinux type: $1" >&2
+        exit 1
+      }
+  ' _
 old_map=$(sesearch -A -s wireplumber_t -t etc_t -c file -p map)
 new_map=$(sesearch -A -s wireplumber_t -t gentooshit_wireplumber_conf_t -c file -p map)
 [[ -z "$old_map" && "$new_map" == *'allow wireplumber_t gentooshit_wireplumber_conf_t:file'* ]] || {
