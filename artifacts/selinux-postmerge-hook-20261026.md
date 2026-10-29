@@ -375,3 +375,39 @@ WirePlumber scope gate. The guest remained strict/Enforcing with audit
 and was deleted. The canonical source image was not modified. This trial
 did not rerun the fresh permissive-to-enforcing transition or test a
 different Gentoo package tree.
+
+## 2026-10-29 strict transition replay
+
+We reflinked the unchanged historical plain QCOW2, applied its
+`strict-permissive-20261025` internal snapshot **only in the clone**, and
+paired it with the matching saved OVMF varstore. The 2-vCPU guest booted
+strict/Permissive with audit enabled and `lost=0`. Its old
+`/root/selinux-setup` still contained `qa_local.te`, but the loaded strict
+policy did not contain that module. We copied only the current seven
+`config/selinux/` files into a separate root-owned directory and ran its
+`setup-enforcing.sh`. It stopped before step 1 because the old snapshot lacked
+`/etc/tmpfiles.d/gentooshit-user-runtime.conf`. The current installer writes
+that file from `config/tmpfiles-user-runtime.conf.in`; we generated it with
+the clone's actual desktop UID `1000` and retried. The current transition
+helper completed all six steps, including the dedicated WirePlumber type.
+
+After reboot, the guest reported strict/Enforcing, root
+`sysadm_u:sysadm_r:sysadm_t`, audit enabled with `lost=0`, and the
+WirePlumber profile labeled `gentooshit_wireplumber_conf_t`. The current
+repository plain verifier reported **0 checks failed**. A separate
+`desktop` SSH login entered `user_u:user_r:user_t`; PipeWire and
+`wireplumber_t` found two Built-in Audio Analog Stereo sinks. The raw audit
+log had zero denials targeting the new config type during that probe.
+
+We then shut down the clone, reapplied the same strict/Permissive snapshot,
+and tested the new pre-enforcement legacy-module guard. An owner-only
+temporary `semodule` wrapper appended `qa_local` to the module **listing**;
+the historical module itself was never loaded. The current helper exited 1
+before relabeling or changing `/etc/selinux/config`; the config remained
+permissive and the real module store lacked `qa_local` and `desktop_runtime`.
+After removing the wrapper, the same current helper completed. Reboot again
+reached strict/Enforcing with `sysadm_t`, audit `lost=0`, and the full current
+plain verifier reported **0 checks failed**. The clone shut down normally;
+`qemu-img check` passed before the reset, and the final image was checked
+before deletion. The canonical source image was unchanged. This is a replay
+from a 2026-10-25 package tree, not a fresh install on a newer tree.

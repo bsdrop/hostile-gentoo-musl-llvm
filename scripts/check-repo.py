@@ -173,6 +173,9 @@ def main() -> int:
     if (ROOT / "config/selinux/qa_local.te").exists() or \
             "--load-reviewed-local-policy" in (ROOT / "config/selinux/setup-enforcing.sh").read_text():
         problems.append("historical qa_local policy must remain outside the strict install path")
+    for name in ("stage-strict.sh", "setup-enforcing.sh"):
+        if 'grep -qx qa_local <<<"$modules"' not in (ROOT / "config/selinux" / name).read_text():
+            problems.append(f"config/selinux/{name}: loaded qa_local policy must block transition")
     verity_meta = ROOT / "config/backup/recovery-stream-verity-20261026.meta"
     verity_sig = ROOT / "config/backup/recovery-stream-verity-20261026.meta.ed25519"
     verity_key = ROOT / "config/backup/recovery-ed25519.pub.pem"

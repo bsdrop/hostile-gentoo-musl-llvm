@@ -203,7 +203,10 @@ policy and reboot again. The helper loads only its reviewed runtime/build
 modules. Review current AVC denials before selectively granting permissions.
 The historical
 [`qa_local` module](../artifacts/qa-local-legacy-20261025.te) is archived and
-the current transition helper has no option to load it. Keep the VM
+the current transition helpers refuse to proceed if it is already present in
+the strict policy store. Inspect and remove such a legacy module before
+trying the transition again; do not treat its old allow rules as a fix for
+stale installed file labels. Keep the VM
 permissive until these checks pass; see [04-selinux.md](04-selinux.md).
 After that reboot, run `/root/verify-hostile.sh`; it checks the actual libc, compiler selection, kernel
 hardening, SELinux domain, absence of Xorg/PulseAudio/systemd, key-only SSH, and relevant services.

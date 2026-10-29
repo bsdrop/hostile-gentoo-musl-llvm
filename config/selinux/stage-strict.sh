@@ -38,6 +38,10 @@ grep -Eq '^__default__[[:space:]]+user_u' <<<"$strict_logins" || {
   echo 'Strict policy must map ordinary users to user_u' >&2; exit 1
 }
 modules="$(semodule -s strict -l)"
+if grep -qx qa_local <<<"$modules"; then
+  echo 'Historical qa_local is still in the strict policy store; remove and review it before staging strict' >&2
+  exit 1
+fi
 for module in pipewire seatd xserver wayland; do
   grep -qx "$module" <<< "$modules" || {
     echo "Strict policy is missing the $module service module" >&2; exit 1

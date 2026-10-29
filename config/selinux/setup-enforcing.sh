@@ -49,6 +49,10 @@ grep -Fxq "z /run/user/$desktop_uid 0700 desktop desktop -" "$runtime_conf" || {
   echo 'The confined desktop runtime tmpfiles rule is missing or inconsistent' >&2; exit 1
 }
 modules="$(semodule -s strict -l)"
+if grep -qx qa_local <<<"$modules"; then
+  echo 'Historical qa_local is still loaded; remove and review it before enforcing' >&2
+  exit 1
+fi
 for module in pipewire seatd xserver wayland; do
   grep -qx "$module" <<< "$modules" || {
     echo "Strict policy is missing the $module service module" >&2; exit 1
