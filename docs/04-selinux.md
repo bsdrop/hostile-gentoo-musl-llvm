@@ -17,6 +17,14 @@ After installing the repository template with that guest's desktop UID, the
 current helper completed. Reboot yielded strict/Enforcing, a confined root
 login and zero current plain-verifier failures. A confined desktop session
 found both HDA sinks. This replay does not stand in for a new-tree full install.
+A second [two-stage replay](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-targeted-to-strict-replay)
+started from that image's earlier targeted/Permissive snapshot. It exposed
+the same missing tmpfiles file one step earlier: without it the first
+strict/Permissive boot labeled `/run/user/1000` as `var_run_t`. The current
+`stage-strict.sh` now checks the root-owned, non-writable runtime rule before
+relabeling. With the rule generated from the repository template, the next
+strict/Permissive boot had `user_runtime_t`; the subsequent Enforcing boot
+passed the current full verifier.
 
 ## What the refreshed musl VM did
 

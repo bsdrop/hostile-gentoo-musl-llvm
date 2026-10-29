@@ -401,10 +401,18 @@ def main() -> int:
         problems.append("config/tmpfiles-home.conf: missing private /home override")
     runtime_template = (ROOT / "config/tmpfiles-user-runtime.conf.in").read_text()
     for rule in ("d /run/user 0755 root root -",
+                 "z /run/user 0755 root root -",
                  "d /run/user/@DESKTOP_UID@ 0700 desktop desktop -",
                  "z /run/user/@DESKTOP_UID@ 0700 desktop desktop -"):
         if rule not in runtime_template.splitlines():
             problems.append(f"config/tmpfiles-user-runtime.conf.in: missing {rule}")
+    for name in ("stage-strict.sh", "setup-enforcing.sh"):
+        source = (ROOT / "config/selinux" / name).read_text()
+        for required in ('! -L "$runtime_conf"', '-O "$runtime_conf"',
+                         "grep -Fxq 'z /run/user 0755 root root -'",
+                         "grep -Fxq \"z /run/user/$desktop_uid 0700 desktop desktop -\""):
+            if required not in source:
+                problems.append(f"config/selinux/{name}: runtime tmpfiles preflight is missing {required}")
     desktop_policy = (ROOT / "config/selinux/desktop_runtime.te").read_text()
     for rule in ("type_transition pipewire_t user_runtime_t:sock_file pipewire_runtime_t;",
                  'type_transition pipewire_t user_runtime_t:dir pipewire_runtime_t "pulse";',

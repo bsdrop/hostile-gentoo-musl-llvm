@@ -47,6 +47,16 @@ for module in pipewire seatd xserver wayland; do
     echo "Strict policy is missing the $module service module" >&2; exit 1
   }
 done
+desktop_uid="$(id -u desktop)"
+runtime_conf=/etc/tmpfiles.d/gentooshit-user-runtime.conf
+[[ -f "$runtime_conf" && ! -L "$runtime_conf" && -O "$runtime_conf" ]] &&
+! find "$runtime_conf" -maxdepth 0 -perm /022 -print -quit | grep -q . &&
+grep -Fxq 'd /run/user 0755 root root -' "$runtime_conf" &&
+grep -Fxq 'z /run/user 0755 root root -' "$runtime_conf" &&
+grep -Fxq "d /run/user/$desktop_uid 0700 desktop desktop -" "$runtime_conf" &&
+grep -Fxq "z /run/user/$desktop_uid 0700 desktop desktop -" "$runtime_conf" || {
+  echo 'The confined desktop runtime tmpfiles rule is missing or inconsistent' >&2; exit 1
+}
 
 echo '[1/3] relabel for strict policy while enforcement is off'
 setfiles -F -e /proc -e /sys -e /dev -e /run -e /mnt -e /var/tmp/portage "$strict_contexts" /

@@ -201,6 +201,12 @@ targeted/permissive guest and take a powered-off checkpoint if you need rollback
 login/desktop behavior there. Then run `/root/selinux-setup/setup-enforcing.sh` **inside the guest** under the loaded strict
 policy and reboot again. The helper loads only its reviewed runtime/build
 modules. Review current AVC denials before selectively granting permissions.
+Both transition helpers require the installer-generated, root-owned
+`/etc/tmpfiles.d/gentooshit-user-runtime.conf`. They stop before relabeling
+if it is missing, linked, writable by another user, or inconsistent with the
+actual desktop UID. A [targeted-to-strict replay](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-targeted-to-strict-replay)
+showed why: an older snapshot without it reached strict/Permissive with
+`/run/user/1000` labeled `var_run_t` until the rule was installed.
 The historical
 [`qa_local` module](../artifacts/qa-local-legacy-20261025.te) is archived and
 the current transition helpers refuse to proceed if it is already present in

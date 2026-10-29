@@ -411,3 +411,40 @@ plain verifier reported **0 checks failed**. The clone shut down normally;
 `qemu-img check` passed before the reset, and the final image was checked
 before deletion. The canonical source image was unchanged. This is a replay
 from a 2026-10-25 package tree, not a fresh install on a newer tree.
+
+## 2026-10-29 targeted-to-strict replay
+
+Another disposable reflink of the unchanged plain QCOW2 applied its
+`pre-strict-20261025` snapshot and matching OVMF varstore. The guest booted
+targeted/Permissive with audit `lost=0`. We copied only the current
+`config/selinux/` files to a root-owned directory; the old snapshot's
+`qa_local.te` source stayed outside it and was not loaded. A temporary
+`semodule` wrapper that appended `qa_local` to the **listing only** made the
+current `stage-strict.sh` exit 1 before changing labels or boot configuration.
+Without the wrapper, the helper staged strict, and reboot reached
+strict/Permissive. The desktop login entered `user_t`, but `/run/user/1000`
+was `var_run_t`: this old snapshot had no current runtime tmpfiles rule.
+After generating that rule from the repo template, the current enforcing
+helper and another reboot yielded strict/Enforcing. The current full plain
+verifier reported **0 checks failed**; a confined `wireplumber_t` session
+found two HDA analog sinks, audit `lost=0`, and the raw audit log had no
+denial targeting the dedicated WirePlumber config type during that probe.
+
+The first strict/Permissive boot exposed a preflight gap. We added the same
+runtime-rule check to `stage-strict.sh`, requiring a real root-owned file
+without group/other write bits, containing the expected UID-specific `d`
+and `z` entries. We also tightened `setup-enforcing.sh` to reject a linked or
+writable rule. The clone was powered off and reset to the same pre-strict
+snapshot. This updated stage helper rejected the missing rule (exit 1) and,
+after the template was installed with mode `0666`, rejected that writable
+rule (exit 1); `/etc/selinux/config` remained targeted/Permissive in both
+negative trials. With the UID-1000 template installed root-owned `0644`,
+stage completed. After reboot, strict/Permissive was active with
+`/run/user` as `user_runtime_root_t` mode `0755` and `/run/user/1000` as
+`user_runtime_t` mode `0700` owned by desktop. The current enforcing helper
+completed; the next reboot reached strict/Enforcing, root `sysadm_t`, audit
+`lost=0`, and the full current plain verifier again reported **0 checks
+failed**. The disposable image passed `qemu-img check` before the reset and
+after its final shutdown, then was deleted. The canonical source was not
+modified. This exercise still uses the 2026-10-25 package tree; it is not
+a fresh download, build or install of a newer tree.
