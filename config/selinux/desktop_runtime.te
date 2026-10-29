@@ -10,20 +10,28 @@ require {
     type user_runtime_t;
     type pipewire_runtime_t;
     type wireplumber_t;
-    type etc_t;
     type systemd_tmpfiles_t;
+    attribute configfile;
+    attribute file_type;
+    attribute non_auth_file_type;
+    attribute non_security_file_type;
     class sock_file create;
     class dir { create getattr setattr };
-    class file map;
+    class file { getattr open read map };
 }
 
 type_transition pipewire_t user_runtime_t:sock_file pipewire_runtime_t;
 type_transition pipewire_t user_runtime_t:dir pipewire_runtime_t "pulse";
 
-# WirePlumber already reads etc_t files, but strict refpolicy omitted mmap for
-# Gentoo's /etc/wireplumber/*.conf. The required hardware.audio profile is in
-# that file; without mmap it falls back to a dummy output.
-allow wireplumber_t etc_t:file map;
+# Retain ordinary non-sensitive /etc configuration access for the dedicated
+# file type. Only /etc/wireplumber/*.conf is mapped to it by the reviewed
+# fcontext rule; WirePlumber's mmap grant no longer covers every etc_t file.
+type gentooshit_wireplumber_conf_t;
+typeattribute gentooshit_wireplumber_conf_t configfile;
+typeattribute gentooshit_wireplumber_conf_t file_type;
+typeattribute gentooshit_wireplumber_conf_t non_auth_file_type;
+typeattribute gentooshit_wireplumber_conf_t non_security_file_type;
+allow wireplumber_t gentooshit_wireplumber_conf_t:file { getattr open read map };
 
 # OpenRC runs Gentoo's tmpfiles implementation at boot. It has permission to
 # manage user_runtime_root_t, but strict refpolicy omitted creation of its

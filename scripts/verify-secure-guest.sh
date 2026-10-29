@@ -82,6 +82,16 @@ home_boundary() {
   ! find "$helper" -maxdepth 0 -perm /022 -print -quit | grep -q . || return 1
   bash "$helper"
 }
+wireplumber_map_scope() {
+  local conf=/etc/wireplumber/wireplumber.conf.d/gentoo-sound-server-enable-audio-bluetooth.conf
+  local old_map new_map
+  [[ -f "$conf" && ! -L "$conf" &&
+     $(stat -c %C "$conf") == *:gentooshit_wireplumber_conf_t ]] || return 1
+  matchpathcon -V "$conf" >/dev/null || return 1
+  old_map=$(sesearch -A -s wireplumber_t -t etc_t -c file -p map) || return 1
+  new_map=$(sesearch -A -s wireplumber_t -t gentooshit_wireplumber_conf_t -c file -p map) || return 1
+  [[ -z "$old_map" && "$new_map" == *'allow wireplumber_t gentooshit_wireplumber_conf_t:file'* ]]
+}
 efi_flag() {
   local name="$1" expected="$2" file
   file="$(find /sys/firmware/efi/efivars -maxdepth 1 -name "$name-*" -print -quit 2>/dev/null)"
@@ -290,6 +300,7 @@ check 'no XWayland server installed' bash -c '! compgen -G "/var/db/pkg/x11-base
 check 'SELinux enforcing' bash -c '[[ $(getenforce) == Enforcing ]]'
 check 'strict SELinux loaded' bash -c 'sestatus | grep -Eq "Loaded policy name:[[:space:]]+strict$"'
 check '/etc, /usr and /opt match strict SELinux file contexts' installed_paths_match_policy
+check 'WirePlumber mmap limited to labeled configuration' wireplumber_map_scope
 for module in pipewire seatd xserver wayland; do
   check "strict $module policy module loaded" bash -c 'semodule -s strict -l | grep -qx "$1"' _ "$module"
 done

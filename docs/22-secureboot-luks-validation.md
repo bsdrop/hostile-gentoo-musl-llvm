@@ -76,6 +76,11 @@ That was the verifier available at the time. A
 [2026-10-29 current-script recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
 also compared all installed `/etc`, `/usr` and `/opt` paths against strict
 policy contexts and found zero mismatches in a disposable clone.
+The original encrypted fixture still carries the old type-wide WirePlumber
+`etc_t:file map` rule. The [current narrow-policy recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-wireplumber-config-type)
+first failed that one new verifier gate on a disposable clone, then passed
+after applying the dedicated `.conf` label and policy; the confined HDA sink
+remained available after reboot. The original encrypted disk was unchanged.
 `dmesg` showed dracut loading the SELinux policy before switching root.
 The initial `/swapfile` had received `default_t`, so OpenRC could not read it;
 moving it to the stock policy's `/var/swap` path, applying `swapfile_t`, and

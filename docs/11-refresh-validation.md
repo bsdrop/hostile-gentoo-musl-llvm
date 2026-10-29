@@ -551,6 +551,10 @@ The small reviewed `desktop_runtime.te` module selects the existing
 `pipewire_runtime_t` for PipeWire sockets and its compatibility directory. It
 also permits WirePlumber to memory-map Gentoo's readable audio profile in
 `/etc`; without that permission, the HDA card appeared only as Dummy Output.
+That initial grant covered the whole `etc_t` type. A later
+[narrowing trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-wireplumber-config-type)
+gave WirePlumber `.conf` files a dedicated type and retained the HDA sink in
+both plain and encrypted disposable VMs after reboot.
 With the correct labels and module loaded, enforcing-mode Sway reached a
 headless output, `foot` launched, WirePlumber saw the HDA analog stereo sink,
 and all session processes exited. The first enforcing reboot with the new

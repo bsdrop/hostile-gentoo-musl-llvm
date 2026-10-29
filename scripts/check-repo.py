@@ -89,6 +89,7 @@ SHELL_FILES = [
     "config/etc-portage/bashrc",
     "config/selinux/setup-enforcing.sh",
     "config/selinux/install-dracut-build.sh",
+    "config/selinux/install-desktop-runtime.sh",
     "config/selinux/stage-strict.sh",
     "tests/host-firewall-netns.sh",
 ]
@@ -404,10 +405,14 @@ def main() -> int:
     desktop_policy = (ROOT / "config/selinux/desktop_runtime.te").read_text()
     for rule in ("type_transition pipewire_t user_runtime_t:sock_file pipewire_runtime_t;",
                  'type_transition pipewire_t user_runtime_t:dir pipewire_runtime_t "pulse";',
-                 "allow wireplumber_t etc_t:file map;",
+                 "type gentooshit_wireplumber_conf_t;",
+                 "typeattribute gentooshit_wireplumber_conf_t configfile;",
+                 "allow wireplumber_t gentooshit_wireplumber_conf_t:file { getattr open read map };",
                  "allow systemd_tmpfiles_t user_runtime_t:dir { create getattr setattr };"):
         if rule not in desktop_policy:
             problems.append(f"config/selinux/desktop_runtime.te: missing {rule}")
+    if "allow wireplumber_t etc_t:file map;" in desktop_policy:
+        problems.append("config/selinux/desktop_runtime.te: broad etc_t mmap grant returned")
     portage_policy = (ROOT / "config/selinux/portage_sandbox.te").read_text()
     for rule in ("allow portage_t proc_t:filesystem mount;",
                  "allow portage_t proc_t:dir mounton;",

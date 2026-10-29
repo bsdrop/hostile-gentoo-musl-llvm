@@ -313,3 +313,42 @@ strict/Enforcing with audit `lost=0`; it had the same root key ownership,
 modes and expected labels, and the current complete secure verifier also
 reported zero failures. Both clones were shut down and deleted; neither
 original source image was modified.
+
+## 2026-10-29 WirePlumber config type
+
+The earlier `desktop_runtime.te` contained
+`allow wireplumber_t etc_t:file map;`. SELinux grants that permission by
+type, so the rule covered every readable `etc_t` file, while the observed
+need was WirePlumber's `/etc/wireplumber/*.conf` audio profile. A 2-vCPU
+strict/Enforcing musl VM clone initially had that profile labeled `etc_t`.
+A confined `user_u:user_r:user_t` desktop SSH session started PipeWire and
+WirePlumber (`wireplumber_t`) and showed two HDA analog stereo sinks.
+
+In that clone we replaced the old map rule with a new
+`gentooshit_wireplumber_conf_t` grant and mapped only
+`/etc/wireplumber(/.*)?[.]conf` to it. The first candidate gave the new type
+only `file_type`; `sysadm_t` then received a `getattr` denial on the file.
+The corrected module also gives it the existing `etc_t` attributes
+`configfile`, `non_auth_file_type`, and `non_security_file_type`, preserving
+ordinary configuration access. After installation, `sesearch` found **zero**
+`wireplumber_t` map rules for `etc_t` and **one** for the dedicated type.
+The file was root-owned `0644` and `matchpathcon -V` accepted its new label.
+The confined audio probe still found both HDA sinks and no new AVC targeting
+the dedicated type in that probe's raw-audit interval.
+
+The repository [installer](../config/selinux/install-desktop-runtime.sh)
+successfully repeated the update from a restored old policy and `etc_t`
+label, and passed again when rerun. A deliberately conflicting local
+file-context mapping made it fail before replacing the policy. After a
+reboot, strict/Enforcing, audit `lost=0`, the current plain verifier and
+confined HDA audio probe passed.
+
+A separate own-key Secure Boot/LUKS2 clone initially failed exactly the new
+WirePlumber scope check in the current secure verifier. Applying the same
+installer made the full verifier pass with zero failures. After reboot and
+private serial LUKS unlock, strict/Enforcing, audit `lost=0`, the dedicated
+label, the full verifier and two HDA sinks still passed; the raw-audit
+interval again had no denial targeting the new type. Both disposable images
+were shut down and deleted after `qemu-img check`; original plain and
+encrypted images remain at the earlier policy. A new full install, package
+remerge and physical audio device were not tested in this trial.

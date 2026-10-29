@@ -206,6 +206,11 @@ compression format needs a reviewed parser before this preflight can accept it.
 The offline label audit streams directory entries, reports the first eight
 paths for each error type, and refuses trees above two million entries or
 256 directory levels; those limits bound live-ISO work on a larger host.
+An older source may also fail the current verifier's narrower WirePlumber
+policy check even after its file labels are repaired. The
+[tested policy update](04-selinux.md#reviewing-a-denial-without-broadening-home)
+installs a dedicated `.conf` type before the source is powered off for
+migration; reboot and rerun the current verifier after applying it.
 The [live ISO preflight
 record](../artifacts/selinux-postmerge-hook-20261026.md#live-iso-migration-preflight)
 includes a stale-source rejection and a clean-source pass. This narrow

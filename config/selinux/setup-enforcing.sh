@@ -74,9 +74,10 @@ fi
 
 echo "[5/6] install reviewed runtime/build policy"
 cd "$(dirname "$0")"
+bash ./install-desktop-runtime.sh
 RUNTIME_POLICY_BUILD_DIR="$(mktemp -d /tmp/desktop-runtime.XXXXXXXX)"
 trap 'rm -rf "$RUNTIME_POLICY_BUILD_DIR"' EXIT
-for module in desktop_runtime portage_sandbox dracut_build; do
+for module in portage_sandbox dracut_build; do
   [[ -f "$module.te" ]] || { echo "Missing reviewed $module.te" >&2; exit 1; }
   checkmodule -M -m -o "$RUNTIME_POLICY_BUILD_DIR/$module.mod" "$module.te"
   semodule_package -o "$RUNTIME_POLICY_BUILD_DIR/$module.pp" -m "$RUNTIME_POLICY_BUILD_DIR/$module.mod"

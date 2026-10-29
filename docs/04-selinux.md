@@ -360,6 +360,39 @@ rule, service, confined Sway session and HDA sink passed after a fresh
 strict/enforcing reboot. Further applications and hardware still need their
 own label and denial review.
 
+The first local module granted `wireplumber_t` `map` on the whole `etc_t`
+file type to load one `/etc/wireplumber/*.conf` audio profile. The current
+[module](../config/selinux/desktop_runtime.te) and
+[installer](../config/selinux/install-desktop-runtime.sh) instead label only
+WirePlumber `.conf` files with `gentooshit_wireplumber_conf_t` and grant
+WirePlumber mmap on that type. The strict policy's usual non-sensitive
+configuration attributes are retained; `sysadm_t` access and Portage's
+type-based file rule were checked, while a package remerge remains untested.
+Both current guest verifiers reject a returned
+`etc_t:file map` grant. A [plain and encrypted VM trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-wireplumber-config-type)
+confirmed the HDA sink still appears under `wireplumber_t` after reboot.
+The original historical images retain the earlier rule until updated.
+
+For a reused strict/Enforcing guest, this is the host command used to ship
+the current two files over its already pinned SSH connection and apply the
+policy. Set that guest's `GENTOO_RUNTIME_DIR`, `GENTOO_SSH_PORT`, and
+`GENTOO_SSH_KEY` first:
+
+```sh
+tar -C config/selinux -cf - desktop_runtime.te install-desktop-runtime.sh |
+  scripts/gssh 'set -eu; install -d -m 700 /root/selinux-setup;
+    tar -xf - -C /root/selinux-setup --no-same-owner --no-same-permissions;
+    chown root:root /root/selinux-setup/desktop_runtime.te /root/selinux-setup/install-desktop-runtime.sh;
+    chmod 600 /root/selinux-setup/desktop_runtime.te;
+    chmod 700 /root/selinux-setup/install-desktop-runtime.sh;
+    restorecon /root/selinux-setup/desktop_runtime.te /root/selinux-setup/install-desktop-runtime.sh;
+    bash /root/selinux-setup/install-desktop-runtime.sh'
+```
+
+The helper refuses a conflicting local file-context rule. Reboot and run
+the current plain or secure verifier afterward; the original VM images were
+not changed by the trial.
+
 An enforcing Portage update also found that `portage_t` lacked procfs mount
 and local resolver bind permissions. The small reviewed
 `config/selinux/portage_sandbox.te` grants those operations to Portage's

@@ -58,6 +58,8 @@ The refreshed musl VM completed a full-LTO rebuild and booted an own-key UKI fro
 
 A later [SELinux recheck](artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep) found stale package-install labels and 150 other wrong file contexts in the historical plain VM. The current verifier rejects them; a disposable clone passed after targeted relabeling and rebooting. The encrypted VM had no installed-path mismatches. The original images remain unchanged.
 
+The historical encrypted image still has a WirePlumber mmap rule for all `etc_t` files. The [narrowed SELinux policy trial](artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-wireplumber-config-type) replaced it with a dedicated `.conf` label in disposable plain and encrypted clones; current verifiers and the HDA sink passed after reboot. The original images were not replaced.
+
 A separate watchdog kernel booted from a fresh own-key UKI, then recovered the same encrypted root after a real QEMU watchdog expiry ([trial](artifacts/physical-watchdog-i6300esb-ownkey-vm-20261028.md)). Its integration into a verified A/B release is in progress. Autonomous B-to-A watchdog recovery, application-consistent rollback and physical Intel, AMD or NVIDIA boots remain unverified. The [experiment map](docs/00-overview.md#verified-scope) lists each proved layer and its limit.
 
 ## Repo layout

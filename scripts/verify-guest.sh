@@ -104,6 +104,16 @@ home_boundary() {
   ! find "$helper" -maxdepth 0 -perm /022 -print -quit | grep -q . || return 1
   bash "$helper"
 }
+wireplumber_map_scope() {
+  local conf=/etc/wireplumber/wireplumber.conf.d/gentoo-sound-server-enable-audio-bluetooth.conf
+  local old_map new_map
+  [[ -f "$conf" && ! -L "$conf" &&
+     $(stat -c %C "$conf") == *:gentooshit_wireplumber_conf_t ]] || return 1
+  matchpathcon -V "$conf" >/dev/null || return 1
+  old_map=$(sesearch -A -s wireplumber_t -t etc_t -c file -p map) || return 1
+  new_map=$(sesearch -A -s wireplumber_t -t gentooshit_wireplumber_conf_t -c file -p map) || return 1
+  [[ -z "$old_map" && "$new_map" == *'allow wireplumber_t gentooshit_wireplumber_conf_t:file'* ]]
+}
 
 check 'musl libc' bash -c 'ldd --version 2>&1 | grep -qi "musl libc"'
 check 'OpenRC PID 1' bash -c '[[ $(cat /proc/1/comm) == init ]] && command -v rc-status >/dev/null'
@@ -129,6 +139,7 @@ for module in pipewire seatd xserver wayland; do
   check "strict $module policy module loaded" strict_module "$module"
 done
 check 'reviewed desktop runtime policy module loaded' strict_module desktop_runtime
+check 'WirePlumber mmap limited to labeled configuration' wireplumber_map_scope
 check 'reviewed Portage sandbox policy module loaded' strict_module portage_sandbox
 check 'historical qa_local policy not loaded' bash -c \
   'modules=$(semodule -s strict -l) && ! grep -qx qa_local <<<"$modules"'

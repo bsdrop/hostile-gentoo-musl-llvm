@@ -68,6 +68,10 @@ actual desktop UID so `/run/user/$UID` exists with mode 0700 and the
 SELinux module supplies the narrow PipeWire and WirePlumber permissions found
 in the VM trial; see [04-selinux.md](04-selinux.md). The enforcing guest reboot
 then reached a headless Sway output and a PipeWire HDA analog sink.
+The original WirePlumber mmap grant applied to all `etc_t` files. The current
+module uses a dedicated label for `/etc/wireplumber/*.conf`; the
+[follow-up trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-wireplumber-config-type)
+kept the HDA sink working under strict/Enforcing.
 The [pam_xdg manual](https://www.sdaoden.eu/code-pam_xdg.html) documents that session behavior.
 From a root SSH shell, run `passwd desktop` to set a known console password. Then log in as
 `desktop` on the VM console and run `start-gentoo-desktop`. That command starts a D-Bus session,
