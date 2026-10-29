@@ -17,12 +17,20 @@ current validation boundary.
 
 **2026-10-28 follow-up:** The historical plain qcow2 still had three LVM2
 udev rules and 899 additional installed paths labeled `portage_tmp_t`. Its
-installed older verifier had passed; the current repository verifier rejected
+installed older verifier had passed; the then-current repository verifier rejected
 the labels. A disposable clone passed after targeted relabeling and reboot.
 The separate older encrypted snapshot had no such temporary labels but lacked
-the newer home-boundary helper; the current complete secure-guest gate passed
+the newer home-boundary helper; the then-current complete secure-guest gate passed
 after that helper was copied into a disposable clone. The original images
 remain unchanged. See the [follow-up record](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image).
+
+**2026-10-29 full-context follow-up:** The temporary-label-only check above
+did not establish that every installed path had its policy context. A new
+`matchpathcon -V` pass over `/etc`, `/usr` and `/opt` found 150 other mismatches
+in the older plain source after the 902 temporary labels were corrected.
+They were relabeled in a disposable clone and the expanded verifier passed
+after reboot. The older encrypted image had zero installed-path mismatches.
+See the [full-context record](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep).
 
 The installed-disk and migration QEMUs were limited to host logical CPUs 4 and 5, which
 map to different physical cores. It has two guest vCPUs and nice level 10.

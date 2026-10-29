@@ -135,14 +135,18 @@ active policy's file contexts to the merged package's recorded files and
 directories when SELinux is loaded. The installer's chroot still uses its
 final `setfiles` pass; the live hook skips alternate Portage roots. Gentoo
 documents the [phase hook mechanism](https://wiki.gentoo.org/wiki/Handbook:PPC/Portage/Advanced).
-The current guest verifiers reject `portage_tmp_t` in udev rules and anywhere
-under installed `/etc`, `/usr` and `/opt`. A [2026-10-28 recheck of an older
+The current guest verifiers reject `portage_tmp_t` and compare every installed
+path under `/etc`, `/usr` and `/opt` with the loaded strict policy's expected
+file context. A [2026-10-28 recheck of an older
 musl image](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image)
 found three mislabeled LVM2 rules and then 899 more installed paths. That
 image predated the post-merge hook: its installed old verifier passed while
 the current repository verifier failed. Relabeling those paths in a disposable
-clone and rebooting made the current verifier pass; the same record includes
-the earlier direct hook test and real Portage remerge.
+clone and rebooting made the then-current temporary-label verifier pass. A
+[later full-context sweep](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
+found 150 other mismatches on that historical plain source. After targeted
+`restorecon`, the full check passed; the encrypted image had zero mismatches.
+The same record includes the earlier direct hook test and real Portage remerge.
 Do not add an allow rule from `udev_t` to `portage_tmp_t` to hide an install
 labeling error.
 

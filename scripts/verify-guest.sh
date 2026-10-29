@@ -70,7 +70,7 @@ udev_rules_have_final_labels() {
     -context '*portage_tmp_t*' -print -quit)" || return 1
   [[ -z "$suspect" ]]
 }
-installed_paths_have_final_labels() {
+installed_paths_match_policy() {
   local suspect
   local -a roots=(/etc /usr)
   [[ -d /etc && ! -L /etc && -d /usr && ! -L /usr ]] || return 1
@@ -79,7 +79,23 @@ installed_paths_have_final_labels() {
     roots+=(/opt)
   fi
   suspect="$(find "${roots[@]}" -xdev -context '*portage_tmp_t*' -print -quit)" || return 1
-  [[ -z "$suspect" ]]
+  [[ -z "$suspect" ]] || { echo "Portage temporary label remains: $suspect" >&2; return 1; }
+  (
+    export LC_ALL=C
+    set -o pipefail
+    find "${roots[@]}" -xdev -print0 |
+      xargs -0 -r -n64 matchpathcon -V 2>&1 |
+      awk '$0 !~ / verified\.$/ {
+             bad++
+             if (bad <= 8) print > "/dev/stderr"
+           }
+           END {
+             if (bad) {
+               printf "%d installed paths differ from strict policy contexts\n", bad > "/dev/stderr"
+               exit 1
+             }
+           }'
+  )
 }
 home_boundary() {
   local helper
@@ -108,7 +124,7 @@ if (( HARDWARE_CANDIDATE )); then
   check 'Yama ptrace mode 2' bash -c '[[ $(sysctl -n kernel.yama.ptrace_scope 2>/dev/null) == 2 ]]'
 fi
 check 'installed udev rules have final SELinux labels' udev_rules_have_final_labels
-check '/etc, /usr and /opt have no Portage temporary labels' installed_paths_have_final_labels
+check '/etc, /usr and /opt match strict SELinux file contexts' installed_paths_match_policy
 for module in pipewire seatd xserver wayland; do
   check "strict $module policy module loaded" strict_module "$module"
 done

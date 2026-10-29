@@ -48,7 +48,7 @@ check() {
   local label="$1"; shift
   if "$@"; then printf 'PASS  %s\n' "$label"; else printf 'FAIL  %s\n' "$label" >&2; failures=$((failures+1)); fi
 }
-installed_paths_have_final_labels() {
+installed_paths_match_policy() {
   local suspect
   local -a roots=(/etc /usr)
   [[ -d /etc && ! -L /etc && -d /usr && ! -L /usr ]] || return 1
@@ -57,7 +57,30 @@ installed_paths_have_final_labels() {
     roots+=(/opt)
   fi
   suspect="$(find "${roots[@]}" -xdev -context '*portage_tmp_t*' -print -quit)" || return 1
-  [[ -z "$suspect" ]]
+  [[ -z "$suspect" ]] || { echo "Portage temporary label remains: $suspect" >&2; return 1; }
+  (
+    export LC_ALL=C
+    set -o pipefail
+    find "${roots[@]}" -xdev -print0 |
+      xargs -0 -r -n64 matchpathcon -V 2>&1 |
+      awk '$0 !~ / verified\.$/ {
+             bad++
+             if (bad <= 8) print > "/dev/stderr"
+           }
+           END {
+             if (bad) {
+               printf "%d installed paths differ from strict policy contexts\n", bad > "/dev/stderr"
+               exit 1
+             }
+           }'
+  )
+}
+home_boundary() {
+  local helper
+  helper="$(dirname -- "${BASH_SOURCE[0]}")/verify-home-boundary.sh"
+  [[ -f "$helper" && ! -L "$helper" && -O "$helper" ]] || return 1
+  ! find "$helper" -maxdepth 0 -perm /022 -print -quit | grep -q . || return 1
+  bash "$helper"
 }
 efi_flag() {
   local name="$1" expected="$2" file
@@ -266,7 +289,7 @@ check 'no Xorg server installed' bash -c '! compgen -G "/var/db/pkg/x11-base/xor
 check 'no XWayland server installed' bash -c '! compgen -G "/var/db/pkg/x11-base/xwayland-[0-9]*" >/dev/null'
 check 'SELinux enforcing' bash -c '[[ $(getenforce) == Enforcing ]]'
 check 'strict SELinux loaded' bash -c 'sestatus | grep -Eq "Loaded policy name:[[:space:]]+strict$"'
-check '/etc, /usr and /opt have no Portage temporary labels' installed_paths_have_final_labels
+check '/etc, /usr and /opt match strict SELinux file contexts' installed_paths_match_policy
 for module in pipewire seatd xserver wayland; do
   check "strict $module policy module loaded" bash -c 'semodule -s strict -l | grep -qx "$1"' _ "$module"
 done
@@ -274,7 +297,7 @@ for module in desktop_runtime portage_sandbox; do
   check "reviewed $module policy module loaded" bash -c 'semodule -s strict -l | grep -qx "$1"' _ "$module"
 done
 check 'ordinary logins confined to user_u' bash -c 'semanage login -l | grep -Eq "^__default__[[:space:]]+user_u"'
-check 'home mount, modes, login mapping, and SSH read boundary' /root/verify-home-boundary.sh
+check 'home mount, modes, login mapping, and SSH read boundary' home_boundary
 check 'root login in sysadm_t' bash -c 'id -Z | grep -Eq "^sysadm_u:sysadm_r:sysadm_t(:|$)"'
 check 'sshd running with reviewed first-include configuration' ssh_reviewed_config
 check 'SSH password login disabled' ssh_reviewed_setting PasswordAuthentication no

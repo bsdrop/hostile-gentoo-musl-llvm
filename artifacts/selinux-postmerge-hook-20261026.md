@@ -60,14 +60,14 @@ find /etc /usr /opt -xdev -context '*portage_tmp_t*' -print0 |
   xargs -0 -r restorecon
 ```
 
-The count became zero. The refreshed verifier passed with zero failed checks
+The count became zero. The then-current temporary-label verifier passed with zero failed checks
 both before and after a further reboot; the labels persisted. The new boot's
 raw audit log had zero denials targeting `portage_tmp_t`, versus udev and
 `semanage` denials before relabeling. Six enforced AVCs from other SSH/OpenRC
 and DHCP operations remained at the time of inspection; no broad allow rule
 was added. The [plain-guest verifier](../scripts/verify-guest.sh) and
-[encrypted-guest verifier](../scripts/verify-secure-guest.sh) now check the
-installed path set. Only the plain VM path was exercised live in this
+[encrypted-guest verifier](../scripts/verify-secure-guest.sh) were extended to
+check the installed path set. Only the plain VM path was exercised live in this
 first part of the follow-up; this does not claim a fresh full install.
 
 ### Separate encrypted VM recheck
@@ -139,12 +139,56 @@ find /etc /usr /opt -xdev -context '*portage_tmp_t*' -print0 |
   xargs -0 -r restorecon
 ```
 
-The count fell to zero and the current pair then reported **zero** failed
+The count fell to zero and the then-current pair reported **zero** failed
 checks. To exercise the new boundary gate, `/home/desktop` was deliberately
 relabeled from `user_home_dir_t` to `default_t` while retaining mode `0700`.
 The old DAC-mode check still passed, but the home-boundary check failed; a
 `restorecon /home/desktop` restored the label and the full check passed again.
 After a reboot, strict/Enforcing, audit `lost=0`, both label checks and the
-full current verifier still passed. The wrapper left no temporary files under
+then-current verifier still passed. The wrapper left no temporary files under
 `/run`. The original qcow2 was never modified; the trial clone was shut down
 and removed after `qemu-img check`.
+
+## 2026-10-29 full installed-context sweep
+
+The temporary-label gate above did not check other SELinux types. A new
+2-vCPU reflink of the unchanged plain musl source booted strict/Enforcing with
+audit `lost=0`. After `restorecon` corrected the known 902 `portage_tmp_t`
+paths, the following complete comparison checked **269,189** installed paths:
+
+```sh
+find /etc /usr /opt -xdev -print0 |
+  xargs -0 -n64 matchpathcon -V
+```
+
+There were **150** non-temporary mismatches: 145 under `/usr/lib/dracut`
+(`lib_t` instead of policy `bin_t`), three generated kernel module index
+files (`modules_object_t` instead of `modules_dep_t`), and `/etc/csh.env`
+and `/etc/profile.env` (`etc_t` instead of `etc_runtime_t`). In the clone we
+ran this version-specific repair:
+
+```sh
+restorecon -RF /etc/csh.env /etc/profile.env /usr/lib/dracut \
+  /usr/lib/modules/7.3.0-gentoo-strict/modules.builtin \
+  /usr/lib/modules/7.3.0-gentoo-strict/modules.builtin.modinfo \
+  /usr/lib/modules/7.3.0-gentoo-strict/modules.order
+```
+
+A second complete pass found
+**zero** mismatches. The plain verifier now checks both the explicit
+`portage_tmp_t` condition and the expected context of every installed path.
+A deliberate `chcon -t etc_t /etc/profile.env` made the current verifier
+fail exactly that full-context check; `restorecon` restored it. After reboot,
+strict/Enforcing, audit `lost=0`, the home check and the full current verifier
+all passed with zero failures. No local allow rule was added.
+
+The separate own-key Secure Boot/LUKS2 image was also booted from a disposable
+reflink using two host-bound vCPUs. It reported strict/Enforcing and audit
+`lost=0`; the complete comparison of **267,795** installed paths had **zero**
+mismatches without relabeling. The current secure verifier passed all checks.
+Its historical installed home helper was absent, so
+`scripts/verify-current-secure-guest.sh` transported the current verifier and
+helper through pinned SSH to private guest `/run`; the full check still
+passed without installing the helper persistently, and the temporary files
+were removed. The originals were not modified. These counts describe the
+recorded images, not a fresh install on a later Gentoo tree.

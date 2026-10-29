@@ -82,6 +82,7 @@ SHELL_FILES = [
     "scripts/start-desktop.sh",
     "scripts/verify-guest.sh",
     "scripts/verify-current-plain-guest.sh",
+    "scripts/verify-current-secure-guest.sh",
     "scripts/verify-vm-firewall.sh",
     "config/security-sweep.sh",
     "config/etc-portage/bashrc",

@@ -9,6 +9,11 @@ case "${1:-}" in
 esac
 [[ $# -le 1 ]] || { echo "Usage: $0 [--final-kernel|--hardware-candidate]" >&2; exit 2; }
 command -v tar >/dev/null || { echo 'Host tar is required' >&2; exit 1; }
+for name in verify-guest.sh verify-home-boundary.sh; do
+  [[ -f "$REPO/scripts/$name" && ! -L "$REPO/scripts/$name" ]] || {
+    echo "Missing regular verifier input: $name" >&2; exit 1
+  }
+done
 
 # The root-owned temporary directory and files disappear on normal SSH exit.
 # A lost SSH connection can leave them on /run tmpfs until the next reboot.
@@ -17,7 +22,8 @@ umask 077
 work=$(mktemp -d /run/gentooshit-plain-verify.XXXXXXXX)
 trap '\''rm -rf -- "$work"'\'' EXIT
 tar -xf - -C "$work" --no-same-owner --no-same-permissions
-test -f "$work/verify-guest.sh" && test -f "$work/verify-home-boundary.sh"
+test -f "$work/verify-guest.sh" && test ! -L "$work/verify-guest.sh"
+test -f "$work/verify-home-boundary.sh" && test ! -L "$work/verify-home-boundary.sh"
 chmod 700 "$work/verify-guest.sh" "$work/verify-home-boundary.sh"
 bash "$work/verify-guest.sh"'
 if [[ -n ${1:-} ]]; then

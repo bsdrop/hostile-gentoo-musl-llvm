@@ -72,6 +72,10 @@ After reboot, `verify-secure-guest.sh` returned zero failed checks:
 SecureBoot was `1`, SetupMode `0`, the LUKS2 mapping and embedded LUKS/root
 UUIDs matched, the `-strict` kernel enforced module signatures, OpenRC was
 PID 1, strict SELinux was enforcing, and `/var/swap` was the only active swap.
+That was the verifier available at the time. A
+[2026-10-29 current-script recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
+also compared all installed `/etc`, `/usr` and `/opt` paths against strict
+policy contexts and found zero mismatches in a disposable clone.
 `dmesg` showed dracut loading the SELinux policy before switching root.
 The initial `/swapfile` had received `default_t`, so OpenRC could not read it;
 moving it to the stock policy's `/var/swap` path, applying `swapfile_t`, and

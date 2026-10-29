@@ -193,7 +193,9 @@ record](../artifacts/selinux-postmerge-hook-20261026.md#live-iso-migration-prefl
 includes a stale-source rejection and a clean-source pass. This narrow
 offline check does not replace the booted source verifier: `rsync -aHAXS`
 preserves other wrong SELinux xattrs too. Relabel and reboot the source if
-the current verifier fails; signed-module and dm-crypt changes also need
+the current verifier fails; a [full-context recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
+found 150 non-temporary mismatches in the older plain source after its
+temporary labels were fixed. Signed-module and dm-crypt changes also need
 verification on the running kernel.
 
 Create a new 60 GiB qcow2 in `qemu-run/secureboot/`, with private permissions; the migration
@@ -503,8 +505,12 @@ check
 `swapon --show` lists only `/var/swap`. Strict refpolicy labels that path
 `swapfile_t`; a file at `/swapfile` instead received `default_t` and OpenRC's
 `swapon -a` could not read it in the tested guest. Check `getenforce`, `sestatus`, the login domain, and AVCs
-separately. After strict/enforcing is active, run `/root/verify-secure-guest.sh` for the combined
-boot, LUKS, OpenRC, kernel-signature, and SELinux checks. A tampered UKI must be rejected by
+separately. After strict/enforcing is active, run
+`scripts/verify-current-secure-guest.sh` on the host over the pinned SSH
+connection for the combined boot, LUKS, OpenRC, kernel-signature, and SELinux
+checks. It sends the current verifier and home helper to guest `/run` and
+removes them afterward; the installed `/root/verify-secure-guest.sh` is useful
+locally but may be older. A tampered UKI must be rejected by
 firmware in a disposable copy of the disk/varstore.
 
 ## Validation evidence

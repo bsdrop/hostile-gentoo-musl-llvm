@@ -224,7 +224,9 @@ scripts/verify-current-plain-guest.sh --final-kernel
 
 A disposable reflink of the recorded old image failed this current check.
 Relabeling its installed paths and rebooting made that clone pass the then-current
-verifier. The wrapper sends the current verifier and home-boundary helper to a
+temporary-label verifier. A [2026-10-29 full policy-context sweep](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
+found 150 more mislabeled installed paths; the current wrapper also checks
+these. The wrapper sends the current verifier and home-boundary helper to a
 private `/run` directory and removes them afterward; it does not rely on the
 guest's installed copies. Review any new failures on an older image.
 
