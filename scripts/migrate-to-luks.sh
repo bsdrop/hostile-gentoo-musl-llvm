@@ -81,6 +81,9 @@ cleanup_source_probe() {
   local failed=0
   if findmnt -M "$probe_dir/esp" >/dev/null; then umount "$probe_dir/esp" || failed=1; fi
   if findmnt -M "$probe_dir/root" >/dev/null; then umount "$probe_dir/root" || failed=1; fi
+  if [[ -e "$probe_dir/kernel-release" ]]; then
+    rm -f -- "$probe_dir/kernel-release" || failed=1
+  fi
   rmdir "$probe_dir/esp" 2>/dev/null || failed=1
   rmdir "$probe_dir/root" 2>/dev/null || failed=1
   rmdir "$probe_dir" 2>/dev/null || failed=1
@@ -92,6 +95,28 @@ grep -qx 'SELINUXTYPE=strict' "$probe_dir/root/etc/selinux/config" &&
 grep -qx 'SELINUX=enforcing' "$probe_dir/root/etc/selinux/config" || {
   echo 'Source root is not configured for strict/enforcing SELinux' >&2; exit 1
 }
+source_regular_file() {
+  local resolved
+  resolved=$(readlink -f -- "$1") || return 1
+  [[ "$resolved" == "$probe_dir/root/"* && -f "$resolved" ]]
+}
+source_executable() {
+  local candidate resolved
+  for candidate in "$@"; do
+    resolved=$(readlink -f -- "$candidate") || continue
+    [[ "$resolved" == "$probe_dir/root/"* && -f "$resolved" && -x "$resolved" ]] && return 0
+  done
+  return 1
+}
+strict_contexts="$probe_dir/root/etc/selinux/strict/contexts/files/file_contexts"
+source_regular_file "$strict_contexts" && [[ -s "$strict_contexts" ]] || {
+  echo 'Source strict SELinux file contexts are missing' >&2; exit 1
+}
+strict_policy=0
+for policy in "$probe_dir/root"/etc/selinux/strict/policy/policy.*; do
+  if source_regular_file "$policy" && [[ -s "$policy" ]]; then strict_policy=1; break; fi
+done
+((strict_policy)) || { echo 'Source strict SELinux binary policy is missing' >&2; exit 1; }
 python3 -I "$REPO/scripts/audit-source-selinux-labels.py" "$probe_dir/root"
 source_bashrc="$probe_dir/root/etc/portage/bashrc"
 reviewed_bashrc="$REPO/config/etc-portage/bashrc"
@@ -108,37 +133,51 @@ reviewed_digest=$(sha256sum "$reviewed_bashrc")
   exit 1
 }
 
-# A Btrfs destination also needs its userspace tools and a matching built-in
-# Btrfs kernel before the destination is wiped.
+# Both encrypted targets need the source's boot tools and a matching strict
+# kernel before any destination write. These are saved-file checks only; the
+# booted source verifier still proves which kernel and policy actually ran.
+source_executable "$probe_dir/root/usr/bin/dracut" "$probe_dir/root/usr/sbin/dracut" &&
+source_executable "$probe_dir/root/usr/bin/cryptsetup" "$probe_dir/root/usr/sbin/cryptsetup" || {
+  echo 'Source root lacks dracut or cryptsetup for encrypted boot' >&2; exit 1
+}
 if [[ "$ROOT_FS" == btrfs ]]; then
-  mount -o ro "$SOURCE_ESP" "$probe_dir/esp"
-  [[ -x "$probe_dir/root/usr/bin/btrfs" ||
-     -x "$probe_dir/root/usr/sbin/btrfs" ]] || {
+  source_executable "$probe_dir/root/usr/bin/btrfs" "$probe_dir/root/usr/sbin/btrfs" || {
     echo 'Source root lacks btrfs-progs for a Btrfs target' >&2; exit 1
   }
-  [[ -x "$probe_dir/root/usr/bin/dracut" ||
-     -x "$probe_dir/root/usr/sbin/dracut" ]] &&
-  [[ -x "$probe_dir/root/usr/bin/cryptsetup" ||
-     -x "$probe_dir/root/usr/sbin/cryptsetup" ]] || {
-    echo 'Source root lacks dracut or cryptsetup for an encrypted Btrfs boot' >&2; exit 1
-  }
-  bootable_kernel=0
-  for config in "$probe_dir/esp"/config-*-strict; do
-    [[ -f "$config" ]] || continue
-    release=${config##*/config-}
-    [[ -s "$probe_dir/esp/vmlinuz-$release" &&
-       -d "$probe_dir/root/lib/modules/$release" ]] || continue
-    grep -qx 'CONFIG_BTRFS_FS=y' "$config" || continue
-    grep -qx 'CONFIG_DM_CRYPT=y' "$config" || continue
-    grep -qx '# CONFIG_SECURITY_SELINUX_BOOTPARAM is not set' "$config" || continue
-    grep -qx '# CONFIG_SECURITY_SELINUX_DEVELOP is not set' "$config" || continue
-    bootable_kernel=1
-    break
-  done
-  ((bootable_kernel)) || {
-    echo 'Source ESP lacks a matching strict kernel with built-in Btrfs and dm-crypt' >&2; exit 1
-  }
 fi
+mount -o ro "$SOURCE_ESP" "$probe_dir/esp"
+bootable_kernel=0
+for config in "$probe_dir/esp"/config-*-strict; do
+  [[ -f "$config" && -s "$config" ]] || continue
+  release=${config##*/config-}
+  [[ "$release" =~ ^[A-Za-z0-9._+-]+$ &&
+     -s "$probe_dir/esp/vmlinuz-$release" ]] || continue
+  modules=$(readlink -f -- "$probe_dir/root/lib/modules/$release") || continue
+  [[ "$modules" == "$probe_dir/root/"* && -d "$modules" ]] || continue
+  grep -qx 'CONFIG_DM_CRYPT=y' "$config" || continue
+  grep -qx 'CONFIG_CMDLINE=""' "$config" || continue
+  grep -qx 'CONFIG_SECURITY_SELINUX=y' "$config" || continue
+  grep -qx '# CONFIG_SECURITY_SELINUX_BOOTPARAM is not set' "$config" || continue
+  grep -qx '# CONFIG_SECURITY_SELINUX_DEVELOP is not set' "$config" || continue
+  grep -Eq '^(CONFIG_MODULE_SIG_FORCE=y|# CONFIG_MODULES is not set)$' "$config" || continue
+  if [[ "$ROOT_FS" == ext4 ]]; then
+    grep -qx 'CONFIG_EXT4_FS=y' "$config" || continue
+  else
+    grep -qx 'CONFIG_BTRFS_FS=y' "$config" || continue
+  fi
+  printf '%s\n' "$release" > "$probe_dir/kernel-release"
+  if ! python3 -I "$REPO/scripts/verify-bzimage-config.py" \
+      --kernel "$probe_dir/esp/vmlinuz-$release" --config "$config" \
+      --uname "$probe_dir/kernel-release"; then
+    echo "Source ESP kernel and config are not bound for $release" >&2
+    continue
+  fi
+  bootable_kernel=1
+  break
+done
+((bootable_kernel)) || {
+  echo "Source ESP lacks a matching strict kernel with built-in $ROOT_FS and dm-crypt" >&2; exit 1
+}
 cleanup_source_probe
 trap - EXIT
 HEADER_BACKUP="$(dirname "$KEY_FILE")/luks-header.backup"

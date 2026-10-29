@@ -227,3 +227,37 @@ from this historical build), before the new final relabel call. The
 standalone helper's live result **does not** prove that complete kernel
 finalization succeeded. No kernel rebuild or LUKS migration was run in this
 trial. The original source disk remained unchanged.
+
+## 2026-10-29 common source boot preflight
+
+The 2026-05-31 Gentoo minimal ISO's squashfs inventory had no
+`matchpathcon`, `setfiles`, `restorecon`, or `libselinux` entry. The migration
+preflight therefore keeps its offline label check to saved xattrs and does
+not run source-owned executables in a chroot. It now also requires saved
+strict policy files, `dracut` and `cryptsetup` within the source root, and a
+matching strict kernel on the source ESP for **both** ext4 and Btrfs targets.
+The trusted repository [`verify-bzimage-config.py`](../scripts/verify-bzimage-config.py)
+extracts the kernel's embedded release and config and compares them with the
+separate ESP config before any destination write.
+The tested image was a gzip-compressed x86 bzImage; the verifier rejects
+unsupported compression formats.
+
+For the positive 2-vCPU live ISO trial, a reflink of the historical plain
+source was reconciled with the strict policy, given the reviewed post-merge
+hook, rebooted, and passed the current plain verifier with zero failures.
+It was attached read-only as `/dev/vda`; a blank 60 GiB qcow2 was `/dev/vdb`.
+`--preflight` scanned **269,189** installed paths with zero temporary and
+zero missing labels, verified embedded Kconfig SHA-256
+`aea455acb0b323892d2e6a7dec89c8dec53570f43326fbc56453d69ab78e106b`,
+and exited 0. The source-probe mounts were removed.
+
+In a separate derivative clone, changing the saved ESP config to remove
+`CONFIG_DM_CRYPT=y` made the same ext4 preflight exit 1 before destination
+writes. Restoring that required line but appending one extra comment to the
+saved config also exited 1: the trusted bzImage verifier reported that its
+embedded config differed. The original kernel binary was not changed.
+The destination's first and last MiB retained SHA-256
+`30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58`
+through the positive and both negative runs. None ran `--wipe`. This proves
+the common preflight rejects these saved-file defects; it does not replace
+the earlier running-source check or prove a new encrypted boot.

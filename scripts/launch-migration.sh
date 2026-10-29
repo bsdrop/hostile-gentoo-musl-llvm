@@ -59,6 +59,7 @@ trap cleanup_share EXIT
 mkdir -p "$SHARE/scripts" "$SHARE/config/hardware" "$SHARE/config/openrc" "$SHARE/config/etc-portage"
 cp "$REPO/scripts/migrate-to-luks.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/audit-source-selinux-labels.py" "$SHARE/scripts/"
+cp "$REPO/scripts/verify-bzimage-config.py" "$SHARE/scripts/"
 cp "$REPO/scripts/enable-live-ssh.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/build-secure-initrd.sh" "$REPO/scripts/install-signed-uki.sh" "$SHARE/scripts/"
 cp "$REPO/scripts/stage-versioned-kernel.sh" "$SHARE/scripts/"

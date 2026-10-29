@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject installed Portage temporary labels on a stopped, read-only source root.
+"""Reject temporary or missing SELinux labels on a stopped, read-only source.
 
 This is a narrow migration preflight, not a replacement for the booted source
 guest's full SELinux verifier. It reads saved security.selinux xattrs directly,

@@ -198,7 +198,12 @@ hundreds of `portage_tmp_t` labels; the current verifier rejected them. The
 migration `--preflight` mounts the stopped source read-only and rejects
 `portage_tmp_t` or absent labels under `/etc`, `/usr` and `/opt` before writing to the
 destination. It also requires the source's root-owned `/etc/portage/bashrc`
-to match the reviewed post-merge hook exactly. The [live ISO preflight
+to match the reviewed post-merge hook exactly. For both ext4 and Btrfs targets,
+it checks the saved strict policy files, source `dracut` and `cryptsetup`, and
+an ESP kernel whose embedded release and Kconfig match its separate config.
+The current verifier supports gzip-compressed x86 bzImages; another kernel
+compression format needs a reviewed parser before this preflight can accept it.
+The [live ISO preflight
 record](../artifacts/selinux-postmerge-hook-20261026.md#live-iso-migration-preflight)
 includes a stale-source rejection and a clean-source pass. This narrow
 offline check does not replace the booted source verifier: `rsync -aHAXS`
@@ -206,7 +211,10 @@ preserves other wrong SELinux xattrs too. Relabel and reboot the source if
 the current verifier fails; a [full-context recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-full-installed-context-sweep)
 found 150 non-temporary mismatches in the older plain source after its
 temporary labels were fixed. Signed-module and dm-crypt changes also need
-verification on the running kernel.
+verification on the running kernel. The tested minimal ISO had no trusted
+`matchpathcon` or `setfiles`; the installer never executes source-owned
+programs merely to inspect its labels. See the
+[common preflight trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-common-source-boot-preflight).
 
 Create a new 60 GiB qcow2 in `qemu-run/secureboot/`, with private permissions; the migration
 script refuses destinations below 40 GiB to leave room for encrypted swap and later full-LTO
