@@ -16,6 +16,8 @@ from pathlib import Path
 
 
 MAX_ENTRIES = 2_000_000
+MAX_DEPTH = 256
+EXAMPLE_LIMIT = 8
 XATTR = "security.selinux"
 
 
@@ -36,6 +38,11 @@ def label_type(path: Path) -> bytes | None:
     return parts[2]
 
 
+def child_paths(stream):
+    for child in stream:
+        yield Path(child.path)
+
+
 def audit(root: Path) -> dict[str, int]:
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or root.is_symlink():
@@ -51,33 +58,60 @@ def audit(root: Path) -> dict[str, int]:
                 child.st_dev != device or label_type(path) is None):
             raise LabelAuditError(f"installed root is missing, linked, mounted or unlabeled: {path}")
 
-    pending = roots[:]
     entries = 0
-    unlabeled = 0
-    stale: list[str] = []
-    while pending:
-        path = pending.pop()
-        entry = path.lstat()
-        if entry.st_dev != device:
-            raise LabelAuditError(f"installed tree crosses another filesystem: {path}")
-        entries += 1
-        if entries > MAX_ENTRIES:
-            raise LabelAuditError("installed tree exceeds reviewed entry limit")
-        kind = label_type(path)
-        if kind is None:
-            unlabeled += 1
-        elif kind == b"portage_tmp_t":
-            stale.append(str(path.relative_to(root)))
-        if stat.S_ISDIR(entry.st_mode):
-            with os.scandir(path) as stream:
-                pending.extend(Path(child.path) for child in stream)
+    unlabeled = stale = 0
+    unlabeled_examples: list[str] = []
+    stale_examples: list[str] = []
+    # Keep one scandir iterator per directory depth. A directory with very
+    # many children never becomes a giant pending-path list in live ISO RAM.
+    stack = [(iter(roots), None)]
+    try:
+        while stack:
+            paths, stream = stack[-1]
+            try:
+                path = next(paths)
+            except StopIteration:
+                stack.pop()
+                if stream is not None:
+                    stream.close()
+                continue
+            entry = path.lstat()
+            if entry.st_dev != device:
+                raise LabelAuditError(f"installed tree crosses another filesystem: {path}")
+            entries += 1
+            if entries > MAX_ENTRIES:
+                raise LabelAuditError("installed tree exceeds reviewed entry limit")
+            kind = label_type(path)
+            if kind is None:
+                unlabeled += 1
+                if len(unlabeled_examples) < EXAMPLE_LIMIT:
+                    unlabeled_examples.append(str(path.relative_to(root)))
+            elif kind == b"portage_tmp_t":
+                stale += 1
+                if len(stale_examples) < EXAMPLE_LIMIT:
+                    stale_examples.append(str(path.relative_to(root)))
+            if stat.S_ISDIR(entry.st_mode):
+                if len(stack) >= MAX_DEPTH:
+                    raise LabelAuditError("installed tree exceeds reviewed directory depth")
+                child_stream = os.scandir(path)
+                stack.append((child_paths(child_stream), child_stream))
+    finally:
+        for _, stream in stack:
+            if stream is not None:
+                stream.close()
+    problems = []
     if stale:
-        raise LabelAuditError(
-            f"{len(stale)} installed paths retain portage_tmp_t; first paths: "
-            + json.dumps(stale[:8], ensure_ascii=True)
+        problems.append(
+            f"{stale} installed paths retain portage_tmp_t; first paths: "
+            + json.dumps(stale_examples, ensure_ascii=True)
         )
     if unlabeled:
-        raise LabelAuditError(f"{unlabeled} installed paths lack security.selinux labels")
+        problems.append(
+            f"{unlabeled} installed paths lack security.selinux labels; first paths: "
+            + json.dumps(unlabeled_examples, ensure_ascii=True)
+        )
+    if problems:
+        raise LabelAuditError("; ".join(problems))
     return {"checked_entries": entries, "unlabeled_entries": unlabeled,
             "portage_tmp_entries": 0}
 

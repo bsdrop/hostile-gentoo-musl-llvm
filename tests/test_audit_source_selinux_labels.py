@@ -2,6 +2,7 @@
 
 import errno
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,7 +63,33 @@ class SourceLabelAuditTests(unittest.TestCase):
 
     def test_missing_label_on_installed_file_fails_closed(self):
         with self.xattr(unlabeled=(self.root / "etc" / "config",)):
-            with self.assertRaisesRegex(AUDIT.LabelAuditError, "1 installed paths lack"):
+            with self.assertRaisesRegex(AUDIT.LabelAuditError, '1 installed paths lack.*"etc/config"'):
+                AUDIT.audit(self.root)
+
+    def test_reports_both_error_types_with_bounded_examples(self):
+        bad = []
+        for number in range(20):
+            path = self.root / "etc" / f"stale-{number:02d}"
+            path.write_text("data")
+            bad.append(path)
+        missing = self.root / "etc" / "config"
+        with self.xattr(bad=bad, unlabeled=(missing,)):
+            with self.assertRaises(AUDIT.LabelAuditError) as caught:
+                AUDIT.audit(self.root)
+        message = str(caught.exception)
+        self.assertIn("20 installed paths retain portage_tmp_t", message)
+        self.assertIn("1 installed paths lack security.selinux", message)
+        stale_examples = json.loads(message.split("first paths: ", 1)[1].split("; ", 1)[0])
+        self.assertEqual(len(stale_examples), 8)
+        self.assertIn('"etc/config"', message)
+
+    def test_directory_depth_limit_fails_closed(self):
+        nested = self.root / "etc"
+        for _ in range(5):
+            nested /= "deeper"
+            nested.mkdir()
+        with self.xattr(), mock.patch.object(AUDIT, "MAX_DEPTH", 4):
+            with self.assertRaisesRegex(AUDIT.LabelAuditError, "directory depth"):
                 AUDIT.audit(self.root)
 
     def test_linked_installed_root_fails_closed(self):

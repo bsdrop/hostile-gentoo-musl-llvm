@@ -262,6 +262,16 @@ through the positive and both negative runs. None ran `--wipe`. This proves
 the common preflight rejects these saved-file defects; it does not replace
 the earlier running-source check or prove a new encrypted boot.
 
+After changing the offline auditor to stream directory entries and retain
+only eight example paths per error type, a separate 2-vCPU live ISO read-only
+recheck of the unchanged historical source still found **902**
+`portage_tmp_t` paths and exited 1. It printed the first eight paths,
+including relative path `etc/init.d/dmcrypt`; the temporary root mount was removed and
+the disposable target image passed `qemu-img check`. The live ISO runtime
+and output were deleted after the result was recorded. The previously
+recorded clean-source preflight used the earlier traversal implementation;
+the refactor's clean-result path was covered by the focused host tests.
+
 ## 2026-10-29 root key label boundary
 
 In a 2-vCPU disposable reflink of the historical plain musl VM, a full

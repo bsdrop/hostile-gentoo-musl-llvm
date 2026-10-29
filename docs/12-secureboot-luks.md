@@ -203,6 +203,9 @@ it checks the saved strict policy files, source `dracut` and `cryptsetup`, and
 an ESP kernel whose embedded release and Kconfig match its separate config.
 The current verifier supports gzip-compressed x86 bzImages; another kernel
 compression format needs a reviewed parser before this preflight can accept it.
+The offline label audit streams directory entries, reports the first eight
+paths for each error type, and refuses trees above two million entries or
+256 directory levels; those limits bound live-ISO work on a larger host.
 The [live ISO preflight
 record](../artifacts/selinux-postmerge-hook-20261026.md#live-iso-migration-preflight)
 includes a stale-source rejection and a clean-source pass. This narrow
