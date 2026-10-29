@@ -398,7 +398,7 @@ def main() -> int:
     if '[[ "$KERNEL_JOBS" =~ ^[12]$ ]]' not in installer:
         problems.append("scripts/install.sh: two-job kernel ceiling is missing")
     resume_gate = '"$REPO/scripts/check-install-resume-selinux.sh" --root "$G"'
-    if installer.count(resume_gate) != 2 or \
+    if installer.count(resume_gate) != 3 or \
             '"$REPO/scripts/check-install-resume-selinux.sh"' not in (ROOT / "scripts/launch-vm.sh").read_text():
         problems.append("initial-install resume SELinux gate is not shipped and invoked")
     readonly_mount = installer.find('mount -o ro,noload "$ROOT" "$G"')
@@ -406,10 +406,20 @@ def main() -> int:
     swap_enable = installer.find('  swapon "$SWAP"')
     first_guard = installer.find(resume_gate, readonly_mount)
     second_guard = installer.find(resume_gate, normal_mount)
+    marker_create = installer.find(
+        'install -m 600 /dev/null "$progress_dir/initial-install-in-progress"')
+    marker_write = installer.find(
+        'printf \'initial-install-v1\\n\' > "$progress_dir/initial-install-in-progress"')
+    completion_guard = installer.find(resume_gate, swap_enable)
+    completion_marker_removal = installer.find(
+        'rm -- "$G/var/lib/gentooshit-install/initial-install-in-progress"')
     if not (0 <= readonly_mount < normal_mount < swap_enable and
             readonly_mount < first_guard < normal_mount and
-            normal_mount < second_guard < swap_enable):
-        problems.append("initial-install resume SELinux checks must precede swap activation")
+            normal_mount < second_guard < swap_enable and
+            'progress_dir="$G/var/lib/gentooshit-install"' in installer and
+            swap_enable < marker_create < marker_write < completion_guard and
+            swap_enable < completion_guard < completion_marker_removal):
+        problems.append("initial-install resume guards or completion marker order changed")
     tmpfiles_home = (ROOT / "config/tmpfiles-home.conf").read_text()
     if not re.search(r"^Q /home 0711 root root -$", tmpfiles_home, re.MULTILINE):
         problems.append("config/tmpfiles-home.conf: missing private /home override")

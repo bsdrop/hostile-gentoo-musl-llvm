@@ -148,27 +148,24 @@ the same qcow2 again. Mount the 9p share and run:
 bash /mnt/hostshare/scripts/install.sh --disk /dev/vda --resume
 ```
 
-Resume verifies the existing partition types and reruns the chroot stages without reformatting,
-unpacking stage3, or replacing an existing Gentoo tree. Package merges are retried, so review the
-previous failure before resuming. A completed full-LTO `@world` rebuild is recorded with a digest
-of the package configuration, selected profile, Gentoo tree timestamp, and world set. It hashes
-the active `/etc/portage` files, including `hardware.conf` and local overrides, by stable guest
-paths so a new temporary 9p share path does not invalidate the stamp; a later `--resume` skips that
-same completed rebuild while still running post-build setup. If that rebuild was interrupted,
-the installer resumes Portage's saved merge list only when it identifies the unfinished emptytree
-`@world` run and the inputs match; otherwise it starts a fresh graph. Portage's `--resume` reuses
-the original emerge options. The guest partitions must be unmounted when you invoke the installer
-again.
-`--resume` is only for the **initial** install while the target is not yet
-past targeted/Permissive SELinux. Before enabling swap or changing installed
-files, it mounts the existing ext4 root read-only without journal replay and
-checks `/etc/selinux/config`; after a normal mount it checks again in case
-journal replay changed the visible state. It rejects strict, enforcing,
-other policies, malformed or linked configurations. Do not use this installer
-to update a completed strict/Enforcing guest; follow the relevant update
-procedure instead. The [live ISO rejection trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-initial-install-resume-boundary)
-used a disposable clone of the completed plain disk and left swap off and
-the target root unmounted.
+`--resume` verifies the existing partitions and continues the initial chroot
+stages without formatting or unpacking stage3. It requires the private
+`/var/lib/gentooshit-install/initial-install-in-progress` marker written
+after stage3 extraction and removed after final setup. Older interrupted
+installs without this marker need manual review. The target must still be
+before strict or enforcing SELinux: the installer checks its ext4 root with
+`ro,noload`, then rechecks after the normal mount, both before enabling swap.
+Malformed, linked or unsupported SELinux configurations fail closed. The
+[two live ISO rejection trials](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-initial-install-resume-boundary)
+left swap off and the target root unmounted. Use the update procedure for a
+completed guest.
+
+If the full-LTO `@world` rebuild already finished but a later setup step
+failed, matching package configuration, profile, tree timestamp and world
+set let `--resume` skip that rebuild. An interrupted rebuild reuses Portage's
+saved merge list only when its inputs and emptytree options match; otherwise
+the installer starts the rebuild again. Review the failure log before
+resuming, and unmount the guest partitions first.
 
 ## 4. Boot and verify
 

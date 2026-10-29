@@ -12,7 +12,9 @@ installs those components before its first disk boot.
    reliable root. The 8G swap covers full-LTO links, which use a lot of RAM, on a 16 GiB guest.
    `--resume` applies only to an interrupted initial install. Its
    [SELinux state guard](09-reproduce.md#3-install-inside-the-guest) refuses
-   to reset an already strict or enforcing system to targeted/Permissive.
+   to reset an already strict or enforcing system to targeted/Permissive; an
+   in-progress marker prevents rerunning a completed targeted/Permissive
+   install as well.
 
 2. **Unpack `stage3-amd64-musl-llvm-openrc`** to `/mnt/gentoo`. This stage3 ships musl, clang/lld, and
    OpenRC and selects the `musl/llvm` profile, so the toolchain is correct without overrides.

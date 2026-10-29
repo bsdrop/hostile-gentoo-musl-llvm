@@ -10,10 +10,19 @@ GATE = Path(__file__).resolve().parent.parent / "scripts/check-install-resume-se
 
 
 class InstallResumeSelinuxTests(unittest.TestCase):
-    def check_state(self, content: str | None) -> subprocess.CompletedProcess[str]:
+    def check_state(self, content: str | None, *, marker: bool = True,
+                    marker_mode: int = 0o600,
+                    marker_text: str = "initial-install-v1\n") -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "etc").mkdir()
+            progress = root / "var/lib/gentooshit-install"
+            progress.mkdir(parents=True)
+            progress.chmod(0o700)
+            if marker:
+                receipt = progress / "initial-install-in-progress"
+                receipt.write_text(marker_text)
+                receipt.chmod(marker_mode)
             config = root / "etc/selinux/config"
             if content is not None:
                 config.parent.mkdir(parents=True)
@@ -45,6 +54,22 @@ class InstallResumeSelinuxTests(unittest.TestCase):
             with self.subTest(content=content):
                 result = self.check_state(content)
                 self.assertNotEqual(result.returncode, 0)
+
+    def test_completed_initial_install_without_marker_cannot_resume(self):
+        result = self.check_state("SELINUX=permissive\nSELINUXTYPE=targeted\n",
+                                  marker=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("initial-install-in-progress marker", result.stderr)
+
+    def test_writable_marker_cannot_authorize_resume(self):
+        result = self.check_state("SELINUX=permissive\nSELINUXTYPE=targeted\n",
+                                  marker_mode=0o666)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_wrong_marker_cannot_authorize_resume(self):
+        result = self.check_state("SELINUX=permissive\nSELINUXTYPE=targeted\n",
+                                  marker_text="initial-install-v2\n")
+        self.assertNotEqual(result.returncode, 0)
 
     def test_linked_config_or_parent_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -116,6 +116,14 @@ if ! swapon --show=NAME --noheadings | grep -Fxq "$SWAP"; then
 fi
 if [[ "$ACTION" == --wipe ]]; then
   tar xpf "$STAGE3" -C "$G" --xattrs-include='*.*' --numeric-owner
+  progress_dir="$G/var/lib/gentooshit-install"
+  [[ -d $G/var && ! -L $G/var && -d $G/var/lib && ! -L $G/var/lib &&
+     ! -e $progress_dir && ! -L $progress_dir ]] || {
+    echo 'Stage3 has an unsafe install-progress path' >&2; exit 1
+  }
+  install -d -m 700 "$progress_dir"
+  install -m 600 /dev/null "$progress_dir/initial-install-in-progress"
+  printf 'initial-install-v1\n' > "$progress_dir/initial-install-in-progress"
 fi
 # profile is already default/linux/amd64/23.0/musl/llvm (clang/lld/llvm-ar set by profile)
 install -d -m 700 "$G/var/log"
@@ -450,6 +458,8 @@ install -m 644 "$REPO/config/sway.conf" "$G/etc/gentooshit/sway.conf"
 # build context. Relabel the complete final filesystem, including these helpers.
 chroot "$G" /bin/bash -lc 'setfiles -F -e /proc -e /sys -e /dev -e /run -e /mnt -e /var/tmp/portage \
     /etc/selinux/targeted/contexts/files/file_contexts /'
+"$REPO/scripts/check-install-resume-selinux.sh" --root "$G"
+rm -- "$G/var/lib/gentooshit-install/initial-install-in-progress"
 
 echo "DONE. Boot targeted/permissive, review AVCs, stage strict, review again, then enforce and verify."
 echo "See /root/selinux-setup/stage-strict.sh and setup-enforcing.sh; snapshot while powered off before each kernel/policy transition."

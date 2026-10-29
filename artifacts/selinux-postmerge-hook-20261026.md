@@ -457,9 +457,10 @@ targeted/Permissive. It also activated the disk's swap before any on-disk
 SELinux state check. The current installer first mounts the existing ext4
 root `ro,noload`, checks its small regular `/etc/selinux/config`, unmounts,
 then checks again after the normal mount and **before** swap activation.
-The read-only check permits an absent config or targeted with disabled or
-permissive mode; it rejects strict, enforcing, other policy names, duplicate
-or malformed SELinux assignments, and linked config paths.
+Its SELinux-state check accepts an absent config or targeted with disabled
+or permissive mode; it rejects strict, enforcing, other policy names,
+duplicate or malformed assignments, and linked paths. Resume also requires
+the private in-progress marker described below.
 
 For an integration trial, we reflinked the unchanged completed plain QCOW2
 into a private 2-vCPU Gentoo minimal-live-ISO VM, with host QEMU threads on
@@ -474,6 +475,37 @@ No `--wipe`, package merge or installer chroot step ran. Focused host tests
 also accepted incomplete targeted states and rejected strict/enforcing,
 ambiguous or linked fixtures. The live trial covers the rejection path on
 this ext4 clone; no interrupted-install positive path was run in the ISO.
-After the live trial, the guard additionally required a real `/etc`
-directory; the focused host tests cover that final check. The live-tested
-strict/enforcing rejection and mount-before-swap order were unchanged.
+After this first trial, the guard additionally required a real `/etc`
+directory; the second live trial below used that final check.
+
+## 2026-10-29 initial-install completion marker
+
+The state guard above still allowed `--resume` on an already completed
+targeted/Permissive disk. That would rerun the initial installer, including
+root password and authorized-key setup. The `@world` completion digest is
+insufficient to distinguish this case: the installer can fail later while
+staging PAM, policy or relabeling and still need a safe resume.
+
+The installer now writes a root-only `0600`
+`/var/lib/gentooshit-install/initial-install-in-progress` marker after a
+successful stage3 extraction and removes it after the final targeted-policy
+relabel. The resume guard requires that exact marker in a private `0700`
+directory as well as a pre-transition SELinux state. Both checks run before
+swap activation; a missing or changed marker fails before package operations.
+Focused host fixtures accepted an incomplete targeted/Permissive state with
+the marker and rejected the same state without it, a writable marker, and a
+changed marker value. The source/launcher gate checks that the helper is
+shipped, called on both mounts, and that creation and removal stay in the
+reviewed order.
+
+A second 2-vCPU minimal-live-ISO trial used a reflink of the plain disk's
+`pre-strict-20261025` snapshot. The mounted root had exactly
+`SELINUX=permissive`, `SELINUXTYPE=targeted` and no marker. The guest's
+read-only 9p share had the final installer and guard, each matching the host
+SHA-256. `timeout 20s ... install.sh --disk /dev/vda --resume` exited **1**
+with the missing-marker diagnostic, rather than reaching the timeout.
+Swap was empty before and after, and the target mount was absent afterward.
+The live ISO and serial bridge exited 0; clone and canonical images passed
+`qemu-img check`, and the disposable runtime was deleted. The marker's
+positive creation and full interrupted-install resume still require a new
+installation trial; neither ran in this record.
