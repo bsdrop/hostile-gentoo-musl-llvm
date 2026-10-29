@@ -199,9 +199,11 @@ targeted/permissive guest and take a powered-off checkpoint if you need rollback
 (see [checkpoint example](#5-powered-off-checkpoints)). Restart it, run
 `/root/selinux-setup/stage-strict.sh`, reboot into strict/permissive, and review AVCs and
 login/desktop behavior there. Then run `/root/selinux-setup/setup-enforcing.sh` **inside the guest** under the loaded strict
-policy and reboot again. The helper skips the historical `qa_local.te` policy by default. Review any
-current AVC denials before selectively granting permissions; `--load-reviewed-local-policy` is
-available only if every rule in that file has been checked against the fresh guest. Keep the VM
+policy and reboot again. The helper loads only its reviewed runtime/build
+modules. Review current AVC denials before selectively granting permissions.
+The historical
+[`qa_local` module](../artifacts/qa-local-legacy-20261025.te) is archived and
+the current transition helper has no option to load it. Keep the VM
 permissive until these checks pass; see [04-selinux.md](04-selinux.md).
 After that reboot, run `/root/verify-hostile.sh`; it checks the actual libc, compiler selection, kernel
 hardening, SELinux domain, absence of Xorg/PulseAudio/systemd, key-only SSH, and relevant services.

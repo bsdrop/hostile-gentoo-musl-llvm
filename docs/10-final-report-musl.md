@@ -28,7 +28,8 @@ limits are recorded as findings.
    (`init_t`/`sshd_t`/`system_dbusd_t`/`seatd_t`). Root login is mapped to
    `sysadm_u:sysadm_r:sysadm_t`, a confined admin domain rather than the `unconfined_t` that stock
    targeted policies leave root in. `__default__` maps to `unconfined_u`. No AVC denials at boot. Custom
-   module `qa_local` (sshd login transition and service denials, via audit2allow). See
+   historical module [`qa_local`](../artifacts/qa-local-legacy-20261025.te)
+   (sshd login transition and service denials, via audit2allow). See
    [04-selinux.md](04-selinux.md).
 9. **Audio:** PipeWire with wireplumber; no PulseAudio (`media-sound/pulseaudio` absent).
 10. **Display:** Wayland only, no `x11-base/xorg-server`. Only X client libraries are present (libX11

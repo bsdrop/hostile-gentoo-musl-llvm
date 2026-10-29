@@ -272,6 +272,27 @@ and output were deleted after the result was recorded. The previously
 recorded clean-source preflight used the earlier traversal implementation;
 the refactor's clean-result path was covered by the focused host tests.
 
+## 2026-10-29 retirement of `qa_local`
+
+The historical [`qa_local` module](qa-local-legacy-20261025.te) contains
+`udev_t` and `systemd_tmpfiles_t` access to `portage_tmp_t` objects. Those
+grants would mask the installed-label defects found above. The file was
+moved out of `config/selinux/`, so a new live install no longer copies it into
+`/root/selinux-setup`. `setup-enforcing.sh` no longer accepts the option that
+loaded it; a call with `--load-reviewed-local-policy` exited 2 during argument
+parsing, before guest state checks or writes. Both current final verifiers now
+require that `qa_local` be absent from the strict policy store.
+
+A 2-vCPU disposable reflink of the historical plain source booted
+strict/Enforcing. `semodule -s strict -l` did not list `qa_local`. After
+reconciling that clone's known installed-label drift, the current full plain
+verifier passed with zero failures, including the new module-absence check.
+The VM was shut down and deleted; the original image was not modified. A
+separate own-key Secure Boot/LUKS2 clone booted strict/Enforcing, and the
+current secure verifier also passed with zero failures, including the
+`qa_local` absence check. Its clone was shut down and deleted after
+`qemu-img check`; the encrypted original was not modified.
+
 ## 2026-10-29 root key label boundary
 
 In a 2-vCPU disposable reflink of the historical plain musl VM, a full

@@ -203,7 +203,11 @@ So the targeted/mcs policy does not cover all of portage's operations (here, the
 permission/stat walk of the `._unmerge_` staging area) for portage's domain under enforcing. The
 working practice, used throughout this project, is to **build in permissive and run in enforcing**.
 Resolving it would need a local policy module granting portage access to the unmerge staging paths
-(the same approach as `config/selinux/qa_local.te`). This applies to both images.
+after reviewing the exact denial. The old targeted image's
+[archived `qa_local` module](../artifacts/qa-local-legacy-20261025.te) did
+not contain that grant and is not a template for this fix: it includes
+unrelated permissions for incorrectly labeled `portage_tmp_t` files. This
+unmerge limitation applies to both earlier images.
 
 This also bounds the amdgpu result: the AMD driver stack (mesa radeonsi, RADV, `xf86-video-amdgpu`)
 builds under enforcing as well as permissive; only portage's cleanup step is blocked. Its runtime is

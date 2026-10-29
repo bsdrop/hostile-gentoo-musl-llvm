@@ -296,6 +296,8 @@ done
 for module in desktop_runtime portage_sandbox; do
   check "reviewed $module policy module loaded" bash -c 'semodule -s strict -l | grep -qx "$1"' _ "$module"
 done
+check 'historical qa_local policy not loaded' bash -c \
+  'modules=$(semodule -s strict -l) && ! grep -qx qa_local <<<"$modules"'
 check 'ordinary logins confined to user_u' bash -c 'semanage login -l | grep -Eq "^__default__[[:space:]]+user_u"'
 check 'home mount, modes, login mapping, and SSH read boundary' home_boundary
 check 'root login in sysadm_t' bash -c 'id -Z | grep -Eq "^sysadm_u:sysadm_r:sysadm_t(:|$)"'

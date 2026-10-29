@@ -130,6 +130,8 @@ for module in pipewire seatd xserver wayland; do
 done
 check 'reviewed desktop runtime policy module loaded' strict_module desktop_runtime
 check 'reviewed Portage sandbox policy module loaded' strict_module portage_sandbox
+check 'historical qa_local policy not loaded' bash -c \
+  'modules=$(semodule -s strict -l) && ! grep -qx qa_local <<<"$modules"'
 check 'root confined to sysadm_t' bash -c 'id -Z | grep -Eq "^sysadm_u:sysadm_r:sysadm_t(:|$)"'
 check 'SELinux in boot LSM list' bash -c 'grep -Eq "(^| )lsm=[^ ]*selinux" /proc/cmdline'
 check 'lockdown requested at boot' bash -c 'grep -q "lockdown=confidentiality" /proc/cmdline'

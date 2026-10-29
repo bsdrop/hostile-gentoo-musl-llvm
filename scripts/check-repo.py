@@ -169,6 +169,9 @@ def main() -> int:
     disclaimer_parts = (ROOT / "README.md").read_bytes().split(b"---", 2)
     if len(disclaimer_parts) < 3 or hashlib.sha256(disclaimer_parts[1]).hexdigest() != AI_DISCLAIMER_SHA256:
         problems.append("README.md: AI disclaimer changed; review the explicit user constraint")
+    if (ROOT / "config/selinux/qa_local.te").exists() or \
+            "--load-reviewed-local-policy" in (ROOT / "config/selinux/setup-enforcing.sh").read_text():
+        problems.append("historical qa_local policy must remain outside the strict install path")
     verity_meta = ROOT / "config/backup/recovery-stream-verity-20261026.meta"
     verity_sig = ROOT / "config/backup/recovery-stream-verity-20261026.meta.ed25519"
     verity_key = ROOT / "config/backup/recovery-ed25519.pub.pem"

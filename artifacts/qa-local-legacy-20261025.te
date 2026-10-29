@@ -1,16 +1,11 @@
 module qa_local 1.0;
 
-# Historical local SELinux policy module from the earlier Gentoo images.
-# Its service permissions require review against AVCs from the current guest.
-# setup-enforcing.sh does not load this module unless explicitly requested.
-#
-# Generated with: ausearch -m AVC | audit2allow -M qa_local
-# Build + load:   checkmodule -M -m -o qa_local.mod qa_local.te
-#                 semodule_package -o qa_local.pp -m qa_local.mod
-#                 semodule -i qa_local.pp
-# Do not install rules generated directly from AVC logs. Inspect each denial,
-# fix mislabeled files or service configuration first, and grant only permissions
-# that remain necessary on the current guest.
+# ARCHIVED historical local module from the earlier targeted-policy image.
+# Never load it into the current strict image. In particular, the grants to
+# udev_t and systemd_tmpfiles_t for portage_tmp_t mask wrong installed labels.
+# This file is retained only to explain the old experiment; the current
+# installer does not copy it and setup-enforcing.sh has no loading option.
+# Historical source: ausearch -m AVC | audit2allow -M qa_local.
 
 require {
 	type systemd_tmpfiles_t;

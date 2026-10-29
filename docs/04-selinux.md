@@ -76,8 +76,10 @@ that kernel from an own-key signed UKI.
 
 `stage-strict.sh` checked the loaded policy, PAM hooks, SSH settings and
 required modules before relabeling. `setup-enforcing.sh` checked those again
-and required running auditd. The historical `qa_local.te` was **not** loaded
-by default. Someone repeating this on a different Gentoo tree can use the
+and required running auditd. The historical
+[`qa_local` policy](../artifacts/qa-local-legacy-20261025.te) was **not** loaded;
+the current transition helper cannot load it and the installer does not copy
+it into the guest. Someone repeating this on a different Gentoo tree can use the
 same commands, but must inspect their own `/var/log/audit/audit.log` and
 verify each needed rule before enforcing. The
 [denial record](#reviewing-a-denial-without-broadening-home) and
@@ -170,8 +172,9 @@ been `default_t`; `sshd_t` could not search it and login failed before a
 shell appeared. The narrow relabel fixed that failure. OpenRC service control
 from `sysadm_t` still required root authentication through `run_init`.
 
-The historical `qa_local.te` records the old grants; the current strict
-helper does not load it by default. The old targeted boot reached
+The archived [`qa_local` module](../artifacts/qa-local-legacy-20261025.te)
+records the old grants; the current strict helper has no loading path for it.
+The old targeted boot reached
 `sysadm_u:sysadm_r:sysadm_t`, while the later glibc experiment used `mcs`.
 Neither is evidence that an unreviewed module belongs in a new strict-policy
 install.
@@ -230,8 +233,9 @@ It relabels with the installed strict policy, selects `SELINUXTYPE=strict`, and 
 enforcement permissive. Reboot, confirm `sestatus` reports strict, inspect AVCs and both root and
 desktop sessions, then use `setup-enforcing.sh` and reboot again. The helper refuses to enforce if the
 loaded policy is not strict, the configured policy disagrees, ordinary logins map outside `user_u`,
-or the PipeWire, seatd, xserver, and Wayland modules are missing. Do not copy the historical `qa_local.te` into strict
-without checking every rule against current denials.
+or the PipeWire, seatd, xserver, and Wayland modules are missing. The
+historical module is archived outside the installed configuration because
+its `portage_tmp_t` allows would conceal installation label errors.
 
 `strict` does **not** by itself create a separate SELinux type for every person's home: the installed
 policy grants `user_t` normal operations on `user_home_t`. Private Unix ownership and mode `0700`
