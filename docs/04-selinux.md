@@ -224,7 +224,8 @@ helpers also require valid SSH configuration and `UsePAM yes`, so SSH sessions
 execute the SELinux hooks. The final guest verifier checks the active state.
 
 After a successful targeted/permissive disk boot, run `stage-strict.sh` from `/root/selinux-setup/`.
-Take a powered-off qcow2 snapshot of that bootable state first, then start the guest again.
+Take a powered-off [reflink checkpoint](09-reproduce.md#5-powered-off-checkpoints)
+of that bootable state first on a Btrfs host, then start the guest again.
 It relabels with the installed strict policy, selects `SELINUXTYPE=strict`, and deliberately leaves
 enforcement permissive. Reboot, confirm `sestatus` reports strict, inspect AVCs and both root and
 desktop sessions, then use `setup-enforcing.sh` and reboot again. The helper refuses to enforce if the
@@ -375,7 +376,8 @@ The bring-up kernel deliberately has `CONFIG_SECURITY_SELINUX_BOOTPARAM=y` and
 `CONFIG_SECURITY_SELINUX_DEVELOP=y` so permissive boots and rescue are possible. The installed 7.3.0
 Kconfig says the former permits `selinux=0`, while the latter starts permissive unless
 `enforcing=1` is supplied and permits a runtime enforcing/permissive toggle. After the strict policy
-has booted **enforcing** and passed the guest verifier, take another powered-off snapshot, merge
+has booted **enforcing** and passed the guest verifier, take another powered-off
+checkpoint before the rebuild, merge
 `config/kernel-enforcing.fragment` into the kernel config, rebuild/install, regenerate GRUB, and
 reboot into the `-strict` kernel. That fragment disables both options and gives the kernel a distinct
 release suffix. Inside the installed guest:
@@ -399,7 +401,7 @@ plain-disk VM **did** boot `7.3.0-gentoo-strict` and pass this check; the
 also verifies its confined desktop. The earlier permissive-capable kernel
 remains a selectable GRUB entry until it is removed after verification;
 leaving it available is a console-access bypass of the final hardening.
-Recovery from a failed final kernel uses the powered-off snapshot. That
+Recovery from a failed final kernel uses the powered-off checkpoint. That
 plain-disk VM has no Secure Boot protection against an operator replacing
 its disk or firmware. The [separate encrypted image](12-secureboot-luks.md)
 later booted the final kernel from an own-key signed UKI and LUKS2; neither

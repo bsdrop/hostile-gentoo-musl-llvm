@@ -195,7 +195,8 @@ its old entry with `ssh-keygen -R '[127.0.0.1]:2224' -f qemu-run/guest_known_hos
 verifying the replacement fingerprint on the serial console, then run the pinning helper again.
 
 Review boot logs and AVC denials. For the stricter policy, shut down the verified
-targeted/permissive guest and take a qcow2 snapshot. Restart it, run
+targeted/permissive guest and take a powered-off checkpoint if you need rollback
+(see [checkpoint example](#5-powered-off-checkpoints)). Restart it, run
 `/root/selinux-setup/stage-strict.sh`, reboot into strict/permissive, and review AVCs and
 login/desktop behavior there. Then run `/root/selinux-setup/setup-enforcing.sh` **inside the guest** under the loaded strict
 policy and reboot again. The helper skips the historical `qa_local.te` policy by default. Review any
@@ -212,7 +213,7 @@ policy-review steps.
 
 Once strict/enforcing is verified, [04-selinux.md](04-selinux.md) describes the final kernel rebuild
 that removes the SELinux disable and permissive toggles. Boot that distinct `-strict` kernel and run
-`/root/verify-hostile.sh --final-kernel`; keep a powered-off snapshot from before the rebuild.
+`/root/verify-hostile.sh --final-kernel`; keep a powered-off checkpoint from before the rebuild until that check passes.
 The [later recheck](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-28-recheck-of-the-older-musl-source-image)
 found that a verifier already installed in an old VM can miss newly detected
 label errors. On a reused source image, run both current repository checks
@@ -234,15 +235,25 @@ has explicit `--check` and `--apply` modes for an already booted
 strict/Enforcing source; reboot and run the current wrapper again after
 repairing a clone.
 
-## 5. Snapshot
+## 5. Powered-off checkpoints
 
-With the guest powered off:
+The historical VM used internal qcow2 snapshots at policy transitions. On
+this Btrfs host, later experiments used reflink copies: they share unchanged
+disk extents and let us delete a trial without editing the source qcow2's
+snapshot table. With the guest powered off, this is the command for one
+rollback point before a risky transition:
 
 ```sh
-qemu-img snapshot -c verified-musl-llvm-selinux-wayland-full-lto qemu-run/gentoo-musl-llvm.qcow2
+test ! -e qemu-run/rollback-before-strict.qcow2 && test ! -L qemu-run/rollback-before-strict.qcow2
+cp --reflink=always -- qemu-run/gentoo-musl-llvm.qcow2 qemu-run/rollback-before-strict.qcow2
+qemu-img check qemu-run/rollback-before-strict.qcow2
 ```
 
-Snapshot only after verifying the state the tag names. The host SSH port defaults to `2224`; set
+This requires a reflink-capable filesystem; a full copy uses real disk space.
+Keep only checkpoints you still need for rollback, and remove disposable
+copies after the next boot and verifier pass. A reflink's apparent qcow2 size
+is not its unique Btrfs usage; `btrfs filesystem du -s` shows both. The
+host SSH port defaults to `2224`; set
 `GENTOO_SSH_PORT` to change it for both launchers and `scripts/gssh`.
 
 ## Separate encrypted Secure Boot image
