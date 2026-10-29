@@ -81,7 +81,8 @@ cp "$REPO/config/make.conf" "$REPO/config/kernel-base.fragment" \
    "$REPO/config/tmpfiles-home.conf" \
    "$REPO/config/tmpfiles-user-runtime.conf.in" "$REPO/config/sway.conf" \
    "$REPO/config/security-sweep.sh" "$REPO/config/inputs.sha256" "$SHARE_DIR/config/"
-cp "$REPO/scripts/install.sh" "$REPO/scripts/verify-guest.sh" \
+cp "$REPO/scripts/install.sh" "$REPO/scripts/check-install-resume-selinux.sh" \
+   "$REPO/scripts/verify-guest.sh" \
    "$REPO/scripts/verify-home-boundary.sh" \
    "$REPO/scripts/verify-vm-firewall.sh" "$REPO/scripts/prune-openrc-surface.sh" \
    "$REPO/scripts/start-desktop.sh" "$REPO/scripts/prepare-luks-source.sh" \

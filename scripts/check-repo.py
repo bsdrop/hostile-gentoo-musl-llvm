@@ -13,6 +13,7 @@ SHELL_FILES = [
     "config/firewall/gentooshit-firewall.init",
     "config/openrc/gentooshit-btrfs-swap",
     "scripts/install.sh",
+    "scripts/check-install-resume-selinux.sh",
     "scripts/reconcile-pam.sh",
     "scripts/host-preflight.sh",
     "scripts/launch-vm.sh",
@@ -396,6 +397,19 @@ def main() -> int:
             problems.append(f"scripts/{name}: modern-only virtio devices required")
     if '[[ "$KERNEL_JOBS" =~ ^[12]$ ]]' not in installer:
         problems.append("scripts/install.sh: two-job kernel ceiling is missing")
+    resume_gate = '"$REPO/scripts/check-install-resume-selinux.sh" --root "$G"'
+    if installer.count(resume_gate) != 2 or \
+            '"$REPO/scripts/check-install-resume-selinux.sh"' not in (ROOT / "scripts/launch-vm.sh").read_text():
+        problems.append("initial-install resume SELinux gate is not shipped and invoked")
+    readonly_mount = installer.find('mount -o ro,noload "$ROOT" "$G"')
+    normal_mount = installer.find('mkdir -p "$G" && mount "$ROOT" "$G"')
+    swap_enable = installer.find('  swapon "$SWAP"')
+    first_guard = installer.find(resume_gate, readonly_mount)
+    second_guard = installer.find(resume_gate, normal_mount)
+    if not (0 <= readonly_mount < normal_mount < swap_enable and
+            readonly_mount < first_guard < normal_mount and
+            normal_mount < second_guard < swap_enable):
+        problems.append("initial-install resume SELinux checks must precede swap activation")
     tmpfiles_home = (ROOT / "config/tmpfiles-home.conf").read_text()
     if not re.search(r"^Q /home 0711 root root -$", tmpfiles_home, re.MULTILINE):
         problems.append("config/tmpfiles-home.conf: missing private /home override")

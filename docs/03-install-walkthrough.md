@@ -10,6 +10,9 @@ installs those components before its first disk boot.
    `--disk /dev/vda --wipe` starts the destructive install. GPT: ESP 512M (vfat), swap 8G, root
    51.5G (ext4) on a 60 GiB image. ext4 is the simplest
    reliable root. The 8G swap covers full-LTO links, which use a lot of RAM, on a 16 GiB guest.
+   `--resume` applies only to an interrupted initial install. Its
+   [SELinux state guard](09-reproduce.md#3-install-inside-the-guest) refuses
+   to reset an already strict or enforcing system to targeted/Permissive.
 
 2. **Unpack `stage3-amd64-musl-llvm-openrc`** to `/mnt/gentoo`. This stage3 ships musl, clang/lld, and
    OpenRC and selects the `musl/llvm` profile, so the toolchain is correct without overrides.

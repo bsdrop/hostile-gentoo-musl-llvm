@@ -159,6 +159,16 @@ the installer resumes Portage's saved merge list only when it identifies the unf
 `@world` run and the inputs match; otherwise it starts a fresh graph. Portage's `--resume` reuses
 the original emerge options. The guest partitions must be unmounted when you invoke the installer
 again.
+`--resume` is only for the **initial** install while the target is not yet
+past targeted/Permissive SELinux. Before enabling swap or changing installed
+files, it mounts the existing ext4 root read-only without journal replay and
+checks `/etc/selinux/config`; after a normal mount it checks again in case
+journal replay changed the visible state. It rejects strict, enforcing,
+other policies, malformed or linked configurations. Do not use this installer
+to update a completed strict/Enforcing guest; follow the relevant update
+procedure instead. The [live ISO rejection trial](../artifacts/selinux-postmerge-hook-20261026.md#2026-10-29-initial-install-resume-boundary)
+used a disposable clone of the completed plain disk and left swap off and
+the target root unmounted.
 
 ## 4. Boot and verify
 

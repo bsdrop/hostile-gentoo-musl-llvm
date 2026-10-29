@@ -90,12 +90,30 @@ else
     echo "Existing partitions do not match ESP(vfat), swap, root(ext4)" >&2; exit 1
   }
 fi
+############################ 2. unpack stage3 #################################
+if [[ "$ACTION" == --resume ]]; then
+  # A completed strict/enforcing guest must never be reset to the initial
+  # targeted/permissive state by the interrupted-install recovery path. The
+  # first read-only mount avoids journal replay and precedes swap activation.
+  mkdir -p "$G"
+  mount -o ro,noload "$ROOT" "$G"
+  if ! "$REPO/scripts/check-install-resume-selinux.sh" --root "$G"; then
+    umount "$G"
+    exit 1
+  fi
+  umount "$G"
+fi
+mkdir -p "$G" && mount "$ROOT" "$G"
+if [[ "$ACTION" == --resume ]]; then
+  # Recheck after a normal mount, where ext4 may have replayed its journal.
+  if ! "$REPO/scripts/check-install-resume-selinux.sh" --root "$G"; then
+    umount "$G"
+    exit 1
+  fi
+fi
 if ! swapon --show=NAME --noheadings | grep -Fxq "$SWAP"; then
   swapon "$SWAP"
 fi
-
-############################ 2. unpack stage3 #################################
-mkdir -p "$G" && mount "$ROOT" "$G"
 if [[ "$ACTION" == --wipe ]]; then
   tar xpf "$STAGE3" -C "$G" --xattrs-include='*.*' --numeric-owner
 fi

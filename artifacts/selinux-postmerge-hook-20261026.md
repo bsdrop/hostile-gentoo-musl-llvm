@@ -448,3 +448,32 @@ failed**. The disposable image passed `qemu-img check` before the reset and
 after its final shutdown, then was deleted. The canonical source was not
 modified. This exercise still uses the 2026-10-25 package tree; it is not
 a fresh download, build or install of a newer tree.
+
+## 2026-10-29 initial-install resume boundary
+
+The initial installer previously accepted `--resume` on an already
+strict/Enforcing disk and would later rewrite its SELinux config to
+targeted/Permissive. It also activated the disk's swap before any on-disk
+SELinux state check. The current installer first mounts the existing ext4
+root `ro,noload`, checks its small regular `/etc/selinux/config`, unmounts,
+then checks again after the normal mount and **before** swap activation.
+The read-only check permits an absent config or targeted with disabled or
+permissive mode; it rejects strict, enforcing, other policy names, duplicate
+or malformed SELinux assignments, and linked config paths.
+
+For an integration trial, we reflinked the unchanged completed plain QCOW2
+into a private 2-vCPU Gentoo minimal-live-ISO VM, with host QEMU threads on
+cores 10 and 11. Its scoped read-only 9p share contained the revised
+`install.sh` and state guard. The guest saw `/dev/vda` as a 60 GiB disk with
+vfat ESP, swap and ext4 root. Running
+`timeout 20s bash /mnt/hostshare/scripts/install.sh --disk /dev/vda --resume`
+reported `Refusing initial-install --resume over SELinux strict/enforcing`
+and exited **1**, not the timeout code. `swapon --show=NAME` was empty both
+before and after; `findmnt -n /mnt/gentoo` found no remaining target mount.
+No `--wipe`, package merge or installer chroot step ran. Focused host tests
+also accepted incomplete targeted states and rejected strict/enforcing,
+ambiguous or linked fixtures. The live trial covers the rejection path on
+this ext4 clone; no interrupted-install positive path was run in the ISO.
+After the live trial, the guard additionally required a real `/etc`
+directory; the focused host tests cover that final check. The live-tested
+strict/enforcing rejection and mount-before-swap order were unchanged.
